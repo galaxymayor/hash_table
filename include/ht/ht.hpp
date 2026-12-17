@@ -1,7 +1,10 @@
 #pragma once
 // Umbrella header: includes every public ht header.
 
+#include "ht/bi_map.hpp"
 #include "ht/concepts.hpp"
+#include "ht/counter.hpp"
+#include "ht/dense_map.hpp"
 #include "ht/flat_map.hpp"
 #include "ht/flat_set.hpp"
 #include "ht/hash/engines.hpp"
@@ -14,4 +17,7 @@
 #include "ht/index_table.hpp"
 #include "ht/insert_only_map.hpp"
 #include "ht/load_policy.hpp"
+#include "ht/multi_map.hpp"
+#include "ht/node_map.hpp"
 #include "ht/probe.hpp"
+#include "ht/string_map.hpp"

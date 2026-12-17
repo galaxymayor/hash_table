@@ -162,7 +162,9 @@ The "light table" requested for large or heavy values. The table stores **only i
 | `ht::Counter<K, N = std::size_t>` | `counter[key]++`, `most_common(k)` (O(n log k)), `total()`. |
 | `ht::MultiMap<K, V>` | Key to `std::vector<V>` grouping (`groups[key].push_back(x)`), built on `IndexMap`. |
 | `ht::DenseMap<V>` | Unsigned integer keys. Keys below a threshold index a vector directly; others go to an overflow `FlatMap`. |
-| `ht::BiMap<L, R>` | Two `IndexTable`s over one vector, lookup in both directions. |
+| `ht::BiMap<L, R>` | Two `IndexTable`s over one vector, lookup in both directions. Erase moves the last pair into the hole. |
+
+Implementation notes (M5): `StringMap`/`StringSet` wrap `FlatMap`/`FlatSet` with `std::basic_string` keys, transparent hashing and `string_view` lookups; the key string is allocated only on insertion. `Counter::total()` is O(n) (so `operator[]` can return a plain reference). `MultiMap` is an `IndexMap<K, std::vector<V>>`. `DenseMap` keeps `std::optional<V>` slots below a configurable `dense_limit` (default 65536) and uses a `FlatMap` overflow above it. `NodeMap`/`NodeSet` store `unique_ptr` nodes in a `FlatMap`/`FlatSet`; they expose `get`/`try_emplace` returning stable addresses and `for_each` instead of iterators.
 
 ## 8. Invalidation rules
 
@@ -253,7 +255,7 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 | M2 (done) | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `LoadPolicy`, `FlatSet`/`FlatMap` with erase, tombstones, in-place purge, allocator support |
 | M3 (done) | Remaining probe strategies, AVX2 backend for width 32, `InsertOnlyMap`, heterogeneous lookup and allocator-propagation tests |
 | M4 (done) | `IndexTable`, `IndexMap`, `IndexSet` |
-| M5 | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
+| M5 (done) | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
 | M6 | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
 
 ## 16. Decisions and open questions

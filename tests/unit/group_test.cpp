@@ -55,6 +55,9 @@ void groups_match_reference() {
     check_group<8, ht::backend::Swar>();
     check_group<16, ht::backend::Swar>();
     check_group<32, ht::backend::Swar>();
+#if defined(__AVX2__)
+    check_group<32, ht::backend::Avx2>();
+#endif
 #if HT_HAS_SSE2
     check_group<8, ht::backend::Sse2>();
     check_group<16, ht::backend::Sse2>();
@@ -104,10 +107,41 @@ void check_coverage() {
     }
 }
 
+template <class P>
+void check_strategy() {
+    check_coverage<P, 8>();
+    check_coverage<P, 16>();
+    check_coverage<P, 32>();
+}
+
 void probe_sequences_cover_the_ring() {
-    check_coverage<ht::probe::Triangular, 8>();
-    check_coverage<ht::probe::Triangular, 16>();
-    check_coverage<ht::probe::Triangular, 32>();
+    check_strategy<ht::probe::Triangular>();
+    check_strategy<ht::probe::Linear>();
+    check_strategy<ht::probe::Quadratic>();
+    check_strategy<ht::probe::DoubleHash>();
+}
+
+// The sequences really differ from each other (guards against two strategies being the same code).
+void probe_sequences_differ() {
+    const auto first_offsets = [](auto sequence) {
+        std::vector<std::size_t> offsets;
+        for (int i = 0; i < 6; ++i) {
+            offsets.push_back(sequence.offset());
+            sequence.next();
+        }
+        return offsets;
+    };
+    const std::size_t mask = 1023;
+    const auto tri = first_offsets(ht::probe::Triangular::Sequence<16>(5, mask));
+    const auto lin = first_offsets(ht::probe::Linear::Sequence<16>(5, mask));
+    const auto quad = first_offsets(ht::probe::Quadratic::Sequence<16>(5, mask));
+    const auto dbl = first_offsets(ht::probe::DoubleHash::Sequence<16>(5, mask));
+    // start 5, group width 16: 5 + 16 * f(i) with f the number of groups skipped after i steps
+    HT_CHECK((tri == std::vector<std::size_t>{5, 21, 53, 101, 165, 245}));   // f = 0, 1, 3, 6, 10, 15
+    HT_CHECK((lin == std::vector<std::size_t>{5, 21, 37, 53, 69, 85}));      // f = 0, 1, 2, 3, 4, 5
+    HT_CHECK((quad == std::vector<std::size_t>{5, 53, 165, 341, 581, 885})); // f = 0, 3, 10, 21, 36, 55
+    HT_CHECK(dbl[1] != lin[1] || dbl[2] != lin[2]);
+    HT_CHECK(((dbl[1] - dbl[0]) & 15) == 0);  // always a whole number of groups
 }
 
 void load_policy_values() {
@@ -137,6 +171,7 @@ void all() {
     groups_match_reference();
     bitmask_operations();
     probe_sequences_cover_the_ring();
+    probe_sequences_differ();
     load_policy_values();
 }
 

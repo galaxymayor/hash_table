@@ -21,6 +21,9 @@
 #if HT_HAS_SSE2
 #include <emmintrin.h>
 #endif
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 namespace ht {
 
@@ -34,6 +37,10 @@ struct Auto {};
 struct Sse2 {};
 // Portable 64-bit word arithmetic. Time: O(1)  Space: O(1)
 struct Swar {};
+// AVX2 vector instructions, for width 32 only. It is never chosen automatically (that would make the same type mean
+// different code in translation units built with and without -mavx2); name it explicitly, and compile with -mavx2 or
+// /arch:AVX2. Time: O(1)  Space: O(1)
+struct Avx2 {};
 
 }  // namespace backend
 
@@ -194,6 +201,40 @@ private:
             return mask;
         }
     }
+};
+#else
+template <unsigned Width>
+struct Group<Width, backend::Sse2> {
+    static_assert(Width == 0, "backend::Sse2 needs an x86-64 target");
+};
+#endif
+
+#if defined(__AVX2__)
+// AVX2 implementation for width 32: one 256-bit compare per group.
+template <unsigned Width>
+struct Group<Width, backend::Avx2> {
+    static_assert(Width == 32, "backend::Avx2 supports group width 32 only");
+
+    // Bytes equal to h2 (0..127). Time: O(1)
+    static BitMask match(const std::int8_t* control, std::int8_t h2) noexcept {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(control));
+        return BitMask(static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(h2)))));
+    }
+    // Bytes equal to EMPTY. Time: O(1)
+    static BitMask match_empty(const std::int8_t* control) noexcept {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(control));
+        return BitMask(static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, _mm256_set1_epi8(kEmpty)))));
+    }
+    // Bytes equal to EMPTY or DELETED: the signed bytes smaller than SENTINEL. Time: O(1)
+    static BitMask match_empty_or_deleted(const std::int8_t* control) noexcept {
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(control));
+        return BitMask(static_cast<std::uint32_t>(_mm256_movemask_epi8(_mm256_cmpgt_epi8(_mm256_set1_epi8(kSentinel), v))));
+    }
+};
+#else
+template <unsigned Width>
+struct Group<Width, backend::Avx2> {
+    static_assert(Width == 0, "backend::Avx2 needs AVX2: compile with -mavx2 (GCC, Clang) or /arch:AVX2 (MSVC)");
 };
 #endif
 

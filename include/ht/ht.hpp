@@ -9,5 +9,6 @@
 #include "ht/hash/mix.hpp"
 #include "ht/hash/siphash.hpp"
 #include "ht/hash/value.hpp"
+#include "ht/insert_only_map.hpp"
 #include "ht/load_policy.hpp"
 #include "ht/probe.hpp"

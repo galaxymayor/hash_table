@@ -21,7 +21,7 @@ Non-goals: ordered containers, concurrent containers, persistence/serialization,
 | Compilers | GCC 13+, Clang 17+, MSVC 19.38+ (VS 2022 17.8). |
 | Dependencies | Standard library only. Tests and benchmarks may fetch GoogleTest and Google Benchmark. |
 | Packaging | CMake `INTERFACE` target `ht::ht`; headers under `include/ht/`. |
-| SIMD | The group **width** (a layout property) and the group **backend** (an instruction-set property) are separate. Default width is 16 on every target. Backends: SSE2 (x86-64 baseline), AVX2 (only for the opt-in width 32), and a portable SWAR fallback. Backends must produce identical results for a given width. All selection is at compile time; there is no runtime CPU dispatch (section 5.1). |
+| SIMD | The group **width** (a layout property) and the group **backend** (an instruction-set property) are separate. Default width is 16 on every target. Backends: SSE2 (x86-64 baseline), AVX2 (width 32 only, and only when named explicitly as `backend::Avx2`), and a portable SWAR fallback. Backends must produce identical results for a given width. All selection is at compile time; there is no runtime CPU dispatch (section 5.1). |
 
 All public names live in namespace `ht`; implementation details in `ht::detail`.
 
@@ -63,8 +63,8 @@ Scalars, tuples of scalars, `fast_hash_bytes` and `siphash` are usable in consta
 - A **control byte array** of `c + Width` bytes: one per slot, `control[c] = SENTINEL`, and `Width - 1` cloned bytes `control[c + 1 + i] = control[i]` after it.
 - Control byte values: `EMPTY = 0b1000'0000`, `DELETED = 0b1111'1110` (tombstone), `SENTINEL = 0b1111'1111`, **full = 0b0hhh'hhhh** where `h` is the 7 low-order bits of the hash (H2). The slot index comes from the remaining bits (H1).
 - A **slot array** after the control bytes, in the same allocation. A table that never held an element owns no memory: its control pointer is a static group `{SENTINEL, EMPTY, ...}`, so lookups on it need no special case.
-- Group width `Width` is a template parameter: 16 (default), 32 (opt-in via `ht::GroupWidth<32>`, requires an AVX2 or SWAR backend) or 8. **The default never depends on compiler flags or the target**, so the type `ht::FlatMap<K, V>` has the same layout in every translation unit (no ODR hazard). Only the backend (SSE2, NEON, SWAR) follows the target, and it does not change layout or behavior.
-- `GroupWidth<32>` on a build without AVX2 compiles to the SWAR backend, not an error, so code is portable; benchmarks report which backend ran.
+- Group width `Width` is a template parameter: 16 (default), 8 or 32. **The default never depends on compiler flags or the target**, so the type `ht::FlatMap<K, V>` has the same layout in every translation unit (no ODR hazard).
+- The backend is the second argument of `GroupWidth<Width, Backend>`. `backend::Auto` (the default) is SSE2 on x86-64 and the portable SWAR code elsewhere, whatever the width and whatever flags the translation unit is built with. `backend::Avx2` (width 32 only) must be named explicitly and needs `-mavx2` or `/arch:AVX2`; it is never chosen automatically, because that would make one type mean different code in translation units built with and without AVX2. Asking for `Avx2` or `Sse2` where the target lacks it is a compile error. All backends give identical results.
 - Rationale for no runtime dispatch: a per-call indirect call prevents inlining of a ~1-2 ns operation, and a runtime-chosen width would make layout a runtime property of every table.
 - **Load policy.** The maximum load factor is the compile-time template argument `ht::LoadPolicy<Num, Den>`; there is no runtime `max_load_factor` setter (the limit is folded into the `growth_left` arithmetic, and a runtime value would cost a field and a division). The library chooses the default from the group width:
 
@@ -115,8 +115,8 @@ Built-in strategies, all operating at group granularity:
 |---|---|---|
 | `ht::probe::Triangular` (default) | `+W, +2W, +3W, ...` | Visits every group exactly once when the group count is a power of two. Same as Abseil. |
 | `ht::probe::Linear` | `+W, +W, +W, ...` | Best locality, most vulnerable to clustering. |
-| `ht::probe::Quadratic` | `+W*i^2` | Mask-friendly variant for benchmarks. |
-| `ht::probe::DoubleHash` | step derived from the high hash bits (forced odd) | Least clustering, worst locality. |
+| `ht::probe::Quadratic` | `+W*(3, 10, 21, 36, ...)`, i.e. `W*(i + 2i^2)` | Hexagonal numbers. Plain `i^2` is **not** a permutation modulo a power of two (it skips groups), so it cannot be used; a polynomial with an odd linear and an even quadratic coefficient is. |
+| `ht::probe::DoubleHash` | step `W * s` with `s` odd, derived from the hash | Least clustering, worst locality. An odd multiplier is coprime with the group count, so every group is visited. |
 
 A custom strategy must visit every group before repeating one; the library asserts this in debug builds and tests it for all built-in strategies at every capacity up to 2^16.
 
@@ -251,7 +251,7 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 |---|---|
 | M1 | Repository skeleton, CMake, CI, `hash/` (SipHash-1-3, SeededHash, FastHash), complexity lint |
 | M2 (done) | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `LoadPolicy`, `FlatSet`/`FlatMap` with erase, tombstones, in-place purge, allocator support |
-| M3 | Remaining probe strategies, AVX2 width, `InsertOnlyMap`, heterogeneous lookup, allocator support |
+| M3 (done) | Remaining probe strategies, AVX2 backend for width 32, `InsertOnlyMap`, heterogeneous lookup and allocator-propagation tests |
 | M4 | `IndexTable`, `IndexMap`, `IndexSet` |
 | M5 | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
 | M6 | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
@@ -260,7 +260,7 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 
 Resolved:
 
-- AVX2 is selected at compile time only, and only through the explicit `GroupWidth<32>` argument; the default width is fixed at 16 (sections 2 and 5.1).
+- AVX2 is selected at compile time only, and only by naming `GroupWidth<32, backend::Avx2>`; the default width is fixed at 16 and the default backend never depends on compiler flags (sections 2 and 5.1).
 - `IndexTable` has no tag-only mode; the real trade-off is whether to store hashes in entries, controlled by `StoreHash` (section 7.2).
 
 - The maximum load factor is a compile-time `LoadPolicy` whose default depends on group width; there is no automatic shrinking (section 5.1).

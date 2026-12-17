@@ -175,7 +175,7 @@ fit comfortably in memory). `u32string_view` has 14 characters; the 64-character
 picture is good, the small-table one is not:
 
 - 10M entries (`u64`, `u32`): `ht::FlatMap` is faster than both baselines in every column except one cell (`u32` miss,
-  +40%), by 1.3x to 2.7x on insert and 20% on hit. The prefetch added earlier shows here.
+  +40%), by 1.6x to 2.7x on insert; hit is 22% faster for `u64` and equal for `u32`. The prefetch added earlier shows here.
 - 100k entries: six failing cells, all with large values or views (table below).
 - 1k and 16 entries: 46 failing cells, mostly **insert** (up to 2.7x slower than `qz::FlatMap`), **hit** (8% to 59%
   slower, a difference of 0.5 to 1 ns), **copy** and **iterate** (both a few ns on a table that fits in a few cache

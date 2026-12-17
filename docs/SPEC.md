@@ -62,7 +62,16 @@ All public names live in namespace `ht`; implementation details in `ht::detail`.
 - Group width `Width` is a template parameter: 16 (default), 32 (opt-in via `ht::GroupWidth<32>`, requires an AVX2 or SWAR backend) or 8. **The default never depends on compiler flags or the target**, so the type `ht::FlatMap<K, V>` has the same layout in every translation unit (no ODR hazard). Only the backend (SSE2, NEON, SWAR) follows the target, and it does not change layout or behavior.
 - `GroupWidth<32>` on a build without AVX2 compiles to the SWAR backend, not an error, so code is portable; benchmarks report which backend ran.
 - Rationale for no runtime dispatch: a per-call indirect call prevents inlining of a ~1-2 ns operation, and a runtime-chosen width would make layout a runtime property of every table.
-- Maximum load factor 7/8 by default (`max_load_factor` is a template policy, not a runtime setting).
+- **Load policy.** The maximum load factor is the compile-time template argument `ht::LoadPolicy<Num, Den>`; there is no runtime `max_load_factor` setter (the limit is folded into the `growth_left` arithmetic, and a runtime value would cost a field and a division). The library chooses the default from the group width:
+
+  | Width | Default maximum load | Why |
+  |---|---|---|
+  | 8 | 3/4 | keeps P(group full) near 12% |
+  | 16 | 7/8 | the Abseil value |
+  | 32 | 15/16 | keeps P(group full) near 12% |
+
+  Rationale: an unsuccessful lookup stops at the first group that contains an `EMPTY` byte. If each slot is full with probability `a`, a group of `W` slots is full with probability about `a^W`, and the expected number of groups visited is `1 / (1 - a^W)`. Choosing `a <= 0.12^(1/W)` bounds that probability near 12%, about 1.13 groups per miss. This is an approximation (displaced elements make neighboring groups correlated, so the true probability is somewhat higher), and tombstones count as full. The values above are therefore **starting defaults, to be tuned against the section 12 benchmarks in M6**, not proven optima. `InsertOnlyMap` (no tombstones) and `IndexTable` (4-byte slots, cheaper to keep sparse) may get different defaults from the same benchmarks.
+- **No automatic lower bound.** `erase` never shrinks the table. Automatic shrinking would make an erase/insert cycle at the boundary rehash repeatedly, and it would invalidate iterators during erase loops, which the standard containers allow. Shrinking is explicit: `shrink_to_fit()` and `rehash(n)`.
 
 ### 5.2 Lookup
 
@@ -77,7 +86,8 @@ Time: expected O(1) hash probes plus one O(m) key comparison per H2 match; worst
 - Insertion takes the first `EMPTY` or `DELETED` slot found along the probe sequence after confirming the key is absent.
 - Erasure writes `EMPTY` if the group around the slot already contains an `EMPTY` byte in a way that cannot break any probe chain, otherwise `DELETED` (a tombstone). This matches Abseil's rule and is specified in the implementation notes.
 - `growth_left` counts insertions possible before a rehash. Tombstones do not give growth back, except when they are reused.
-- When `growth_left` reaches 0: if `size <= 25/32 * capacity` (many tombstones), **rehash in place** at the same capacity to purge tombstones; otherwise **grow** to `2 * capacity`. Time: amortized O(1) per insertion, O(c) for the rehash itself.
+- When `growth_left` reaches 0: if `size <= (max_load - 3/32) * capacity` (many tombstones; 25/32 for the width-16 default of 7/8), **rehash in place** at the same capacity to purge tombstones; otherwise **grow** to `2 * capacity`. The `3/32` margin is part of `LoadPolicy` (`ht::LoadPolicy<Num, Den, InPlaceMargin>`). Time: amortized O(1) per insertion, O(c) for the rehash itself.
+- Why the margin: an in-place rehash costs O(c) and frees at least `3c/32` slots, so it is amortized over at least `3c/32` insertions, at most about 10.7 slot moves per insertion. This holds for any width.
 - `erase`, `clear` and `shrink_to_fit` are provided; `reserve(n)` guarantees no rehash for the next `n` insertions.
 
 ### 5.4 Small tables
@@ -245,7 +255,10 @@ Resolved:
 - AVX2 is selected at compile time only, and only through the explicit `GroupWidth<32>` argument; the default width is fixed at 16 (sections 2 and 5.1).
 - `IndexTable` has no tag-only mode; the real trade-off is whether to store hashes in entries, controlled by `StoreHash` (section 7.2).
 
+- The maximum load factor is a compile-time `LoadPolicy` whose default depends on group width; there is no automatic shrinking (section 5.1).
+
 Open:
 
+- The load defaults in section 5.1 are starting values; M6 benchmarks decide the final numbers per width, probe strategy and container.
 - Whether `GroupWidth<32>` should beat width 16 in the section 12 benchmarks on any workload. If it never does, it stays available but documented as experimental.
 - Whether `IndexTable`'s `Index` width should be picked automatically from `reserve()` hints (default: no, it is an explicit template argument).

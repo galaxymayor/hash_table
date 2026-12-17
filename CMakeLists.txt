@@ -14,6 +14,8 @@ endif()
 
 option(HT_BUILD_TESTS "Build the unit tests" ${HT_IS_TOP_LEVEL})
 option(HT_WARNINGS_AS_ERRORS "Treat warnings as errors in tests" ${HT_IS_TOP_LEVEL})
+# Semicolon-separated sanitizers for the tests, e.g. -DHT_SANITIZERS="address;undefined" (GCC/Clang) or "address" (MSVC).
+set(HT_SANITIZERS "" CACHE STRING "Sanitizers to enable for the tests")
 
 add_library(ht INTERFACE)
 add_library(ht::ht ALIAS ht)

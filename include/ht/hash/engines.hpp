@@ -18,8 +18,11 @@ namespace ht {
 // Non-keyed engine built on 128-bit multiply folds. Empty class.
 // Time: bytes O(|data|), integer O(1), combine O(1)  Space: O(1)
 struct FastEngine {
+    // Time: O(|data|)
     constexpr std::uint64_t bytes(std::span<const std::byte> data) const noexcept { return fast_hash_bytes(data); }
+    // Time: O(1)
     constexpr std::uint64_t integer(std::uint64_t value) const noexcept { return fast_mix(value); }
+    // Time: O(1)
     constexpr std::uint64_t combine(std::uint64_t seed, std::uint64_t value) const noexcept {
         return detail::combine64(seed, value);
     }
@@ -40,14 +43,17 @@ constexpr void store_le64(std::byte* out, std::uint64_t value) noexcept {
 struct SipEngine {
     HashKey key{};
 
+    // Time: O(|data|)
     constexpr std::uint64_t bytes(std::span<const std::byte> data) const noexcept { return siphash13(key, data); }
 
+    // Time: O(1)
     constexpr std::uint64_t integer(std::uint64_t value) const noexcept {
         std::array<std::byte, 8> buffer{};
         detail::store_le64(buffer.data(), value);
         return siphash13(key, buffer);
     }
 
+    // Time: O(1)
     constexpr std::uint64_t combine(std::uint64_t seed, std::uint64_t value) const noexcept {
         std::array<std::byte, 16> buffer{};
         detail::store_le64(buffer.data(), seed);
@@ -61,8 +67,11 @@ struct SipEngine {
 // random source.
 // Time: bytes O(|data|), integer O(1), combine O(1)  Space: O(1)
 struct ProcessSipEngine {
+    // Time: O(|data|)
     std::uint64_t bytes(std::span<const std::byte> data) const { return siphash13(process_hash_key(), data); }
+    // Time: O(1)
     std::uint64_t integer(std::uint64_t value) const { return SipEngine{process_hash_key()}.integer(value); }
+    // Time: O(1)
     std::uint64_t combine(std::uint64_t seed, std::uint64_t value) const {
         return SipEngine{process_hash_key()}.combine(seed, value);
     }

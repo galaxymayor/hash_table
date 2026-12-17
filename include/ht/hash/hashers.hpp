@@ -24,7 +24,8 @@
 namespace ht {
 
 // Hasher for keys of type T using Engine. Stateless engines make this an empty class.
-// Time: operator() as hash_value  Space: O(sizeof(Engine))
+// Time: operator() is O(|key|) for text and ranges, O(1) for scalars; composite keys add their parts
+// Space: O(sizeof(Engine))
 template <HashEngine Engine, class T = void>
 struct BasicHasher {
     using engine_type = Engine;
@@ -32,16 +33,18 @@ struct BasicHasher {
     [[no_unique_address]] Engine engine{};
 
     constexpr BasicHasher() = default;
+    // Time: O(1)
     constexpr explicit BasicHasher(Engine e) noexcept(std::is_nothrow_move_constructible_v<Engine>)
         : engine(std::move(e)) {}
 
-    // Time: as hash_value for T
+    // Time: O(|key|) for text and ranges, O(1) for scalars
     constexpr std::size_t operator()(const T& key) const {
         return static_cast<std::size_t>(hash_value(engine, key));
     }
 };
 
-// Transparent form: accepts any type hash_value supports. Time/Space as above.
+// Transparent form: accepts any type hash_value supports.
+// Time: operator() is O(|key|) for text and ranges, O(1) for scalars  Space: O(sizeof(Engine))
 template <HashEngine Engine>
 struct BasicHasher<Engine, void> {
     using engine_type = Engine;
@@ -50,25 +53,27 @@ struct BasicHasher<Engine, void> {
     [[no_unique_address]] Engine engine{};
 
     constexpr BasicHasher() = default;
+    // Time: O(1)
     constexpr explicit BasicHasher(Engine e) noexcept(std::is_nothrow_move_constructible_v<Engine>)
         : engine(std::move(e)) {}
 
+    // Time: O(|key|) for text and ranges, O(1) for scalars
     template <class K>
     constexpr std::size_t operator()(const K& key) const {
         return static_cast<std::size_t>(hash_value(engine, key));
     }
 };
 
-// Non-keyed fast hasher. Time: operator() as hash_value  Space: O(1) (empty)
+// Non-keyed fast hasher. Time: operator() is O(|key|) for text and ranges, O(1) for scalars  Space: O(1) (empty)
 template <class T = void>
 using FastHash = BasicHasher<FastEngine, T>;
 
-// SipHash-1-3 hasher under the per-process random key. Time: operator() as hash_value  Space: O(1) (empty)
+// SipHash-1-3 hasher under the per-process random key. Time: operator() is O(|key|) for text and ranges, O(1) for scalars  Space: O(1) (empty)
 template <class T = void>
 using SeededHash = BasicHasher<ProcessSipEngine, T>;
 
 // SipHash-1-3 hasher under a key stored in the object: `KeyedHash<>{SipEngine{key}}`. The default-constructed key is
-// zero. Time: operator() as hash_value  Space: O(1) (16 bytes)
+// zero. Time: operator() is O(|key|) for text and ranges, O(1) for scalars  Space: O(1) (16 bytes)
 template <class T = void>
 using KeyedHash = BasicHasher<SipEngine, T>;
 
@@ -94,6 +99,7 @@ constexpr std::size_t identity_value(const K& key) noexcept {
 // Time: O(1)  Space: O(1)
 template <class T = void>
 struct Identity {
+    // Time: O(1)
     constexpr std::size_t operator()(const T& key) const noexcept { return detail::identity_value(key); }
 };
 
@@ -102,6 +108,7 @@ template <>
 struct Identity<void> {
     using is_transparent = void;
 
+    // Time: O(1)
     template <class K>
     constexpr std::size_t operator()(const K& key) const noexcept {
         return detail::identity_value(key);

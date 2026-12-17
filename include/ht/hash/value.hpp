@@ -56,7 +56,7 @@ constexpr std::uint64_t hash_value(const E& engine, const T& value);
 
 // Hashes several values as one sequence; `hash_all(e, a, b)` equals `hash_value(e, std::tuple(a, b))`. This is the
 // helper for writing `ht_hash` customizations.
-// Time: sum of the parts  Space: O(1)
+// Time: O(sum of the costs of the parts)  Space: O(1)
 template <HashEngine E, class... Ts>
 constexpr std::uint64_t hash_all(const E& engine, const Ts&... values) {
     std::uint64_t hash = sizeof...(Ts);
@@ -116,6 +116,8 @@ constexpr std::uint64_t hash_tuple(const E& engine, const T& value, std::index_s
 
 }  // namespace detail
 
+// Definition of the function declared above.
+// Time: O(|value|) for text and ranges, O(1) for scalars; composite values add their parts  Space: O(nesting depth)
 template <HashEngine E, class T>
 constexpr std::uint64_t hash_value(const E& engine, const T& value) {
     if constexpr (detail::has_adl_hash<E, T>) {

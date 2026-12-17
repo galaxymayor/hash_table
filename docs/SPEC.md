@@ -231,6 +231,8 @@ Acceptance gate: for every (workload, key, size) cell, the median of 15 runs of 
 
 The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 bytes, and iteration faster than `FlatMap` for all sizes.
 
+Status: the first measurements (MinGW GCC only) are in `docs/BENCHMARKS.md`. The gate is not established: hit lookups against quizerlib2's `FlatMap` are never clearly faster (measurements too noisy to say by how much), and `IndexMap` hit lookups at 100k entries and above miss the 10% target. Both are open items.
+
 ## 13. Testing
 
 - **Differential tests**: random operation sequences checked against `std::unordered_map` for every container, with key spaces chosen to force collisions, tombstones and rehash in place.
@@ -256,7 +258,7 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 | M3 (done) | Remaining probe strategies, AVX2 backend for width 32, `InsertOnlyMap`, heterogeneous lookup and allocator-propagation tests |
 | M4 (done) | `IndexTable`, `IndexMap`, `IndexSet` |
 | M5 (done) | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
-| M6 | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
+| M6 (partly done: benchmark harness, first results in `docs/BENCHMARKS.md`, fuzz harness; section 12 gate not yet met) | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
 
 ## 16. Decisions and open questions
 

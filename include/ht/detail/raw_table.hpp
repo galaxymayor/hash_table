@@ -108,6 +108,7 @@ public:
 
         // Advances to the next full slot, or to the sentinel (the end).
         void skip_unoccupied() noexcept {
+            if (detail::is_full(*control_)) { return; }  // common case: the next slot is occupied
             while (true) {
                 const unsigned skipped = static_cast<unsigned>(std::countr_one(G::match_empty_or_deleted(control_).bits()));
                 control_ += skipped;

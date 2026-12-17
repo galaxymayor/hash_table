@@ -2,7 +2,7 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: milestones M1 (hashing, lint, CI), M2 (`FlatSet`, `FlatMap`) and M3 (probing strategies, AVX2, `InsertOnlyMap`) done; index and specialized containers are planned. See [docs/SPEC.md](docs/SPEC.md).
+Status: milestones M1 (hashing, lint, CI), M2 (`FlatSet`, `FlatMap`) and M3 (probing strategies, AVX2, `InsertOnlyMap`) and M4 (`IndexTable`, `IndexMap`, `IndexSet`) done; specialized containers are planned. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 

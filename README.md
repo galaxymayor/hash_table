@@ -103,14 +103,10 @@ ctest --test-dir build --output-on-failure
 ```sh
 cmake -S . -B build-bench -G Ninja -DHT_BUILD_BENCH=ON -DHT_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build build-bench
-build-bench/bench/ht_bench          # or: ht_bench flat | qz | std | index | insertonly | tune
+build-bench/bench/ht_bench          # short standard set; ht_bench --full: the SPEC matrix; ht_bench flat | qz | std | index | insertonly | tune
 ```
 
-Results so far (a noisy machine, GCC on Windows and on WSL, no Clang or MSVC): `FlatMap` is several times faster than
-`std::unordered_map` and faster than quizerlib2's `FlatMap` for inserts, misses and copies, but **not clearly faster for
-hit lookups**, and about 8% slower at 2 million entries where two cache misses (control bytes and slot) cost more than
-one. The SPEC's gate ("at least as fast as both baselines in every cell") is therefore not met. Details, caveats and the
-load-factor measurements are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+Results so far (GCC on Windows and on WSL2 Linux; no Clang or MSVC numbers): `FlatMap` is several times faster than `std::unordered_map`. Against quizerlib2's `FlatMap` it is faster on large tables (at 10M entries by 1.3x to 2.7x for insert) but slower on small ones: in the full-matrix run 53 of 161 cells miss the SPEC's "within 3% of the best baseline" gate, 46 of them at 16 and 1k entries (insert, hit, copy, iterate). The gate is therefore not met. `ht_bench` runs a short standard set; `ht_bench --full` runs the matrix. Details, caveats and the load-factor measurements are in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Verification
 
@@ -130,7 +126,7 @@ tests/unit/        unit and differential tests, with a small in-tree harness (te
 tests/fuzz/        operation-stream fuzzer
 bench/             benchmarks and the quizerlib2 baseline copy
 tools/             check_complexity.py and its tests
-docs/              SPEC.md (normative), BENCHMARKS.md
+docs/              SPEC.md (normative), BENCHMARKS.md, data/ (raw benchmark output)
 ```
 
 ## License

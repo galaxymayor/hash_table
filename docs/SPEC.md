@@ -235,7 +235,7 @@ Acceptance gate: for every (workload, key, size) cell, the median of 15 runs of 
 
 The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 bytes, and iteration faster than `FlatMap` for all sizes.
 
-Status: measurements so far (MinGW GCC on Windows, GCC 15 on WSL2; no Clang or MSVC) are in `docs/BENCHMARKS.md`. The gate is not established: hit lookups against quizerlib2's `FlatMap` are never clearly faster (about 8% slower at 2M entries on Linux, otherwise within the noise), and `IndexMap` hit lookups at 100k entries and above miss the 10% target. Both are open items.
+Status: measurements are in `docs/BENCHMARKS.md`. The full-matrix run on Linux (GCC 15, WSL2; `ht_bench --full`) fails the gate in 53 of 161 cells: 46 of them at 16 and 1k entries (insert, hit, copy, iterate against `qz::FlatMap`), 6 at 100k entries (large values and views) and 1 at 10M entries. Larger tables are mostly faster than both baselines. Not measured: Clang, MSVC, the 10M row for strings and large values, repeated runs on a quiet machine. `IndexMap` hit lookups at 100k entries and above are also slower than the 10% target.
 
 ## 13. Testing
 

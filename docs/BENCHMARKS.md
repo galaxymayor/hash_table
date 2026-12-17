@@ -1,7 +1,7 @@
 # Benchmark results
 
 Measured with `bench/bench.cpp` (`cmake -S . -B build-bench -DHT_BUILD_BENCH=ON -DHT_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release`,
-then `ht_bench [std|qz|flat|insertonly|index|tune]`). Machine: Windows 11, MinGW GCC 13.2, `-O2`, x86-64 with SSE2 (no
+then `ht_bench [std|qz|flat|insertonly|index|tune] [--full]`; without `--full` it runs the short standard set). Machine: Windows 11, MinGW GCC 13.2, `-O2`, x86-64 with SSE2 (no
 `-march`). Values are the median ns per operation of 5 to 21 runs. The machine was not quiet: repeated runs of the
 same cell differ by 10% to 30% at 1k entries and by a few percent at larger sizes, so treat differences under about
 30% as noise. This is one run on one compiler and does **not** cover the SPEC section 12 matrix (no Linux, Clang or
@@ -158,6 +158,84 @@ Findings that did **not** hold up, or that the noise does not settle:
 - `IndexMap` hit lookup is within about 10% of `FlatMap` at 1k entries but 30% to 50% slower at 100k and 2M entries (one
   extra dependent load into the vector), so the "within 10% for values over 64 B" gate is **not met** at those sizes
   (23.0 against 15.8 ns at 100k with 64 B in run 2).
+
+## Full matrix (Linux, WSL2, GCC 15.2)
+
+`ht_bench --full` runs the section 12 matrix as far as memory allows and checks the gate (`ht::FlatMap` within 3% of the
+best of `std::unordered_map` and `qz::FlatMap`, in every cell). Machine: Intel Core i7-1260P (16 logical CPUs, 15 GB),
+WSL2 Ubuntu on kernel 6.18, GCC 15.2, `-O2`, SSE2 backend. One process, one run; 15 samples per cell (5 at 10M
+entries), each the median; entries below 32768 are repeated within a sample so that the timing is not dominated by
+clock resolution. The complete output is in [data/bench-full-wsl2-gcc15.txt](data/bench-full-wsl2-gcc15.txt).
+
+Coverage against SPEC section 12: sizes 16, 1k, 100k and 10M, but 10M only for `u64` and `u32` keys with 8 B values;
+`string(16)`, `string(64)`, `u32string_view` and the 64 B and 512 B values stop at 100k entries (10M of them would not
+fit comfortably in memory). `u32string_view` has 14 characters; the 64-character key shares a 52-character prefix.
+
+**Result: 53 of 161 cells fail the gate** (28 at 16 entries, 18 at 1k, 6 at 100k, 1 at 10M). The large-table
+picture is good, the small-table one is not:
+
+- 10M entries (`u64`, `u32`): `ht::FlatMap` is faster than both baselines in every column except one cell (`u32` miss,
+  +40%), by 1.3x to 2.7x on insert and 20% on hit. The prefetch added earlier shows here.
+- 100k entries: six failing cells, all with large values or views (table below).
+- 1k and 16 entries: 46 failing cells, mostly **insert** (up to 2.7x slower than `qz::FlatMap`), **hit** (8% to 59%
+  slower, a difference of 0.5 to 1 ns), **copy** and **iterate** (both a few ns on a table that fits in a few cache
+  lines). On tables of up to a thousand entries `qz::FlatMap`'s single flat array with load 0.5 is simply cheaper than
+  allocating a control array and a slot array, and its insert does no tag arithmetic.
+
+Failing cells at 100k and 10M entries:
+
+| Key to value | Column | ht::FlatMap vs best baseline |
+| --- | --- | --- |
+| string(64) -> 8 B | copy | +5% |
+| u32string_view(14) -> 8 B | insert | +25% |
+| u32string_view(14) -> 8 B | copy | +41% |
+| u64 -> 512 B | insert | +68% |
+| u64 -> 512 B | mixed | +16% |
+| u64 -> 512 B | copy | +63% |
+| u32 -> 8 B | miss | +40% |
+
+Caveats: the cells are noisy. Repeating the 1k `u64` insert in a separate process gave 45 ns where this run gave 21 ns,
+so a failure of tens of percent at small sizes may be partly noise, and a gate decision needs repeated runs on a
+quiet machine. The Windows (MinGW, MSVC) and Clang numbers do not exist for this matrix. The `std::unordered_map` and
+`qz::FlatMap` columns use `ht`'s hasher so that the comparison measures the tables, not the hash functions; the
+baseline's own `SeededHash` would be a separate comparison.
+
+The `u64 -> 8 B` tables of this run:
+
+```text
+u64 -> 8 B, 16 entries, ns/op (median of 15)
+                           insert      hit     miss    mixed    erase  iterate     copy
+  std::unordered_map         21.0      4.3      4.9     76.4     25.7      0.4     10.4
+  qz::FlatMap (baseline)     10.1      2.5      2.7        -        -        -      1.0
+  ht::FlatMap                23.4      3.1      2.7     67.3     14.1      1.6      2.6
+  ht::InsertOnlyMap          23.8      3.2      2.3        -        -      1.6      2.2
+  ht::IndexMap               28.8      7.2      7.7     70.9     31.3      0.2      2.2
+u64 -> 8 B, 1000 entries, ns/op (median of 15)
+                           insert      hit     miss    mixed    erase  iterate     copy
+  std::unordered_map         50.1      5.8      6.4     49.6     47.6      1.9     28.7
+  qz::FlatMap (baseline)     11.2      2.7      3.2        -        -        -      1.6
+  ht::FlatMap                20.6      3.1      2.7     15.2      8.4      2.2      1.9
+  ht::InsertOnlyMap          23.5      3.1      2.3        -        -      2.3      1.8
+  ht::IndexMap               30.4      7.2      7.6     16.7     18.2      0.3      0.8
+u64 -> 8 B, 100000 entries, ns/op (median of 15)
+                           insert      hit     miss    mixed    erase  iterate     copy
+  std::unordered_map        116.3     21.3     22.8     87.7    108.9     14.2     38.3
+  qz::FlatMap (baseline)     47.8     10.8     15.8        -        -        -      5.0
+  ht::FlatMap                22.4      6.8      8.2     27.5     19.6      3.1      3.7
+  ht::InsertOnlyMap          28.7      6.8      8.1        -        -      2.6      3.3
+  ht::IndexMap               30.0     10.4      9.4     34.1     43.0      0.3      1.1
+u64 -> 8 B, 10000000 entries, ns/op (median of 5)
+                           insert      hit     miss    mixed    erase  iterate     copy
+  std::unordered_map        574.8    168.4     98.4    336.3    505.2     94.0    136.7
+  qz::FlatMap (baseline)    255.5     68.1     38.8        -        -        -     54.7
+  ht::FlatMap                95.8     53.1     26.2    130.0    104.1      5.2     15.1
+  ht::InsertOnlyMap         154.0     53.5     27.2        -        -      8.6     25.8
+  ht::IndexMap              131.8     78.2     27.4    198.7    340.5      0.8      2.2
+```
+
+Possible causes for the small-table gap, none verified: two allocations' worth of work (the control and slot arrays
+share one over-aligned allocation, which glibc serves through `aligned_alloc`), the growth ladder from 15 slots
+(rehashing at 13, 27, 55, ... entries), and per-operation tag arithmetic. A profile of the 1k insert is the next step.
 
 ## Load factor tuning
 

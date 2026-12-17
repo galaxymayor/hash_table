@@ -1,0 +1,241 @@
+# ht — Specification
+
+Status: draft 1. This document is normative. "Must", "should" and "may" are used in the RFC 2119 sense.
+
+## 1. Purpose and scope
+
+`ht` is a header-only C++23 library of hash tables, so that other projects never have to write their own.
+
+- It must be a **superset** of what quizerlib2 needs today (section 11 lists the needs one by one).
+- It must **not modify** any other library. Migration is out of scope; consumers adopt `ht` on their own schedule.
+- It must perform **no worse** than `std::unordered_map`/`std::unordered_set` and than quizerlib2's `qz::util::FlatMap` (section 12).
+
+Non-goals: ordered containers, concurrent containers, persistence/serialization, Python bindings, the `std::unordered_*` bucket interface and node handles (`extract`, `merge`).
+
+## 2. Toolchain and platforms
+
+| Item | Requirement |
+|---|---|
+| Language | C++23 (`-std=c++23` / `/std:c++latest`). |
+| Platforms | Linux x86-64, Windows x64. Other targets must compile but are untested. |
+| Compilers | GCC 13+, Clang 17+, MSVC 19.38+ (VS 2022 17.8). |
+| Dependencies | Standard library only. Tests and benchmarks may fetch GoogleTest and Google Benchmark. |
+| Packaging | CMake `INTERFACE` target `ht::ht`; headers under `include/ht/`. |
+| SIMD | SSE2 is the baseline (guaranteed on x86-64). AVX2 is an opt-in group width. A portable SWAR (64-bit word) fallback must exist and must produce identical behavior. |
+
+All public names live in namespace `ht`; implementation details in `ht::detail`.
+
+## 3. Documentation and comment rules
+
+- README, all comments and all documentation are written in **English**.
+- Every public class, class template, function, and member function has a comment stating its asymptotic cost in `Time:` and, where it allocates or stores data, `Space:` lines. Costs say whether they are worst case, expected, or amortized. `n` is the element count, `m` the key length, `c` the capacity.
+- A CI script (`tools/check_complexity.py`) fails the build if a public declaration lacks a `Time:` line.
+- Every comment on an operation that may invalidate iterators, pointers or references says so (section 8).
+
+## 4. Hashing layer (`ht/hash/`)
+
+### 4.1 SipHash-1-3
+
+- `ht::siphash<C, D>(key, bytes)` implements SipHash-C-D; `ht::siphash13` is the `<1, 3>` instance. Time: O(m). Space: O(1).
+- Output must match the reference test vectors from the SipHash paper (C=2, D=4) and published 1-3 vectors; both are unit tests.
+- `ht::HashKey` is a 128-bit key. `ht::process_hash_key()` returns a per-process random key (thread-safe first use; may throw if no entropy source exists).
+- `ht::SeededHash<T>` hashes string-like, integral, enum, pointer, `std::pair`, `std::tuple` and `std::array` keys with SipHash-1-3 under the process key. It is the **default hasher for string-like keys**.
+- Hash values differ between processes. They must not be stored, serialized, or decide any output order.
+
+### 4.2 Other hashers
+
+- `ht::FastHash<T>`: non-keyed, fast, good avalanche (multiply-xorshift mix for integers, a wyhash-class function for bytes). Documented as **not** collision-attack resistant. Default for integral and pointer keys.
+- `ht::Identity<T>`: for keys that are already well-distributed hashes.
+- `ht::hash_combine` helpers for composite keys.
+- A hasher is any type satisfying `ht::Hasher<H, K>`: `std::size_t h(const K&) const`. Stateful hashers are supported and stored by value in the table. A hasher with `using is_transparent = void;` enables heterogeneous lookup, exactly as in `std::unordered_map`.
+
+## 5. Core design (SwissTable style)
+
+### 5.1 Layout
+
+`ht::detail::RawTable` is the engine shared by every set/map in this library.
+
+- Capacity is a power of two, minus nothing: slot count `c = 2^k`, `k >= group_width_log2`.
+- A **control byte array** with one byte per slot, plus `Width - 1` cloned bytes at the end so a group load never wraps.
+- Control byte values: `EMPTY = 0b1000'0000`, `DELETED = 0b1111'1110` (tombstone), `SENTINEL = 0b1111'1111`, **full = 0b0hhh'hhhh** where `h` is the 7 low-order bits of the hash (H2). The slot index comes from the remaining bits (H1).
+- A **slot array** stored separately from the control bytes (one allocation for both is allowed).
+- Group width `Width` is 16 (SSE2, default), 32 (AVX2, opt-in via `ht::GroupWidth<32>`) or 8 (SWAR). It is a template parameter of the table; the default is chosen at compile time from the target.
+- Maximum load factor 7/8 by default (`max_load_factor` is a template policy, not a runtime setting).
+
+### 5.2 Lookup
+
+1. Compute `h = hasher(key)`; `H1 = h >> 7`, `H2 = h & 0x7f`.
+2. Probe groups (section 6). In each group compare all control bytes with `H2` in one instruction, iterate set bits, and compare keys for candidates.
+3. If the group contains an `EMPTY` byte, the key is absent. Otherwise continue probing.
+
+Time: expected O(1) hash probes plus one O(m) key comparison per H2 match; worst case O(c).
+
+### 5.3 Insertion, erasure and tombstones
+
+- Insertion takes the first `EMPTY` or `DELETED` slot found along the probe sequence after confirming the key is absent.
+- Erasure writes `EMPTY` if the group around the slot already contains an `EMPTY` byte in a way that cannot break any probe chain, otherwise `DELETED` (a tombstone). This matches Abseil's rule and is specified in the implementation notes.
+- `growth_left` counts insertions possible before a rehash. Tombstones do not give growth back, except when they are reused.
+- When `growth_left` reaches 0: if `size <= 25/32 * capacity` (many tombstones), **rehash in place** at the same capacity to purge tombstones; otherwise **grow** to `2 * capacity`. Time: amortized O(1) per insertion, O(c) for the rehash itself.
+- `erase`, `clear` and `shrink_to_fit` are provided; `reserve(n)` guarantees no rehash for the next `n` insertions.
+
+### 5.4 Small tables
+
+An empty table owns no memory. Tables with capacity smaller than `Width` use a single group and a reduced probing path.
+
+## 6. Probing strategies (selectable)
+
+A probing strategy is a policy type passed as a template argument and satisfies `ht::ProbeStrategy`:
+
+```cpp
+struct Probe {                       // per-lookup state, O(1) to construct
+    std::size_t start(std::size_t h1, std::size_t mask) const noexcept;
+    std::size_t next(std::size_t mask) noexcept;   // returns the next group offset
+};
+```
+
+Built-in strategies, all operating at group granularity:
+
+| Name | Sequence | Notes |
+|---|---|---|
+| `ht::probe::Triangular` (default) | `+W, +2W, +3W, ...` | Visits every group exactly once when the group count is a power of two. Same as Abseil. |
+| `ht::probe::Linear` | `+W, +W, +W, ...` | Best locality, most vulnerable to clustering. |
+| `ht::probe::Quadratic` | `+W*i^2` | Mask-friendly variant for benchmarks. |
+| `ht::probe::DoubleHash` | step derived from the high hash bits (forced odd) | Least clustering, worst locality. |
+
+A custom strategy must visit every group before repeating one; the library asserts this in debug builds and tests it for all built-in strategies at every capacity up to 2^16.
+
+## 7. Containers
+
+Every container accepts `Hash`, `KeyEqual`, `Allocator`, `ProbeStrategy` and `GroupWidth` template arguments after the key/value types, with the defaults above. All are allocator-aware (`std::allocator_traits`, propagation traits respected, `std::pmr` usable).
+
+### 7.1 Flat containers (values stored in the slots)
+
+| Type | Description |
+|---|---|
+| `ht::FlatSet<K>` | Set; keys live in slots. |
+| `ht::FlatMap<K, V>` | Map; `std::pair<const K, V>`-like entries live in slots. |
+| `ht::NodeMap<K, V>`, `ht::NodeSet<K>` | Same table, but each element is a separate heap node so addresses stay stable across rehash. |
+
+API: the `std::unordered_map` surface (`insert`, `emplace`, `try_emplace`, `insert_or_assign`, `operator[]`, `at`, `find`, `contains`, `count`, `erase` (key, iterator, range), `clear`, `reserve`, `swap`, `size`, `empty`, `capacity`, iteration, `operator==`, range and initializer-list construction, `insert_range` (C++23), `erase_if` free function), without bucket interface and node handles. Additional lookups, for callers that do not want iterators:
+
+- `V* get(const K&) noexcept` and `const V* get(const K&) const noexcept`: pointer or null (this is what quizerlib2's `FlatMap::find` returns).
+- `std::pair<V*, bool> try_emplace(...)` returns a pointer to the value, not an iterator, via `try_emplace_ptr`.
+
+All lookups are heterogeneous when both `Hash` and `KeyEqual` are transparent.
+
+### 7.2 Index containers (values stored in a vector)
+
+The "light table" requested for large or heavy values. The table stores **only indices** into a `std::vector`; the vector owns the data.
+
+- `ht::IndexTable<Hash, KeyEqual, Index = std::uint32_t>`: the low-level building block. Each slot is one `Index`. It stores no keys. Every lookup receives an accessor `key_of(index) -> const Key&` that reads the key from the caller's vector, so the same table can index any external array. A slot also keeps the 7-bit H2 in its control byte, so most mismatches are rejected without touching the vector. Time and layout otherwise as in section 5.
+- `ht::IndexMap<K, V>` and `ht::IndexSet<K>`: own a `std::vector<Entry>` plus an `IndexTable`.
+  - Iteration is in **insertion order** and is **deterministic across processes** (unaffected by seeded hashing).
+  - Entries are contiguous: `entries()` returns a `std::span<Entry>`; `get_index(key)` returns the position.
+  - `erase(key)` is O(1) expected using swap-with-last (`swap_erase`, changes order) or O(n) order-preserving (`shift_erase`). Both are provided and named explicitly; there is no ambiguous `erase`.
+  - `Index` may be `std::uint16_t`, `std::uint32_t` or `std::uint64_t`; inserting past `numeric_limits<Index>::max()` throws `std::length_error`.
+  - Reallocation of the vector invalidates pointers to entries; indices stay valid until erased.
+
+### 7.3 Specialized containers
+
+| Type | Description |
+|---|---|
+| `ht::InsertOnlyMap<K, V>` | No erase, no tombstones; smallest control logic; for caches. API-compatible with quizerlib2 `FlatMap` (`find` returns `V*`, `try_emplace(key, value)`). |
+| `ht::StringMap<V>` | String keys; lookup by `std::basic_string_view<C>` or `const C*` without allocating; `operator[](view)` inserts, `const operator[](view)` throws `std::out_of_range`. Replaces quizerlib2 `WstringMap`. Works for `char`, `wchar_t`, `char8_t`, `char16_t`, `char32_t`. |
+| `ht::StringSet` | Same for sets. Replaces `unordered_set<String, Transparent...>`. |
+| `ht::Counter<K, N = std::size_t>` | `counter[key]++`, `most_common(k)` (O(n log k)), `total()`. |
+| `ht::MultiMap<K, V>` | Key to `std::vector<V>` grouping (`groups[key].push_back(x)`), built on `IndexMap`. |
+| `ht::DenseMap<V>` | Unsigned integer keys. Keys below a threshold index a vector directly; others go to an overflow `FlatMap`. |
+| `ht::BiMap<L, R>` | Two `IndexTable`s over one vector, lookup in both directions. |
+
+## 8. Invalidation rules
+
+| Container | Insert (no rehash) | Insert (rehash) | Erase |
+|---|---|---|---|
+| FlatMap/FlatSet/InsertOnlyMap | none | all iterators, pointers, references | only the erased element |
+| NodeMap/NodeSet | none | iterators only; pointers/references stay valid | only the erased element |
+| IndexMap/IndexSet | none | iterators/pointers if the vector reallocates; indices stay valid | `swap_erase`: erased index and the last index; `shift_erase`: all indices after the erased one |
+
+## 9. Error handling and guarantees
+
+- `at()` throws `std::out_of_range`. Allocation failure throws `std::bad_alloc` and leaves the table unchanged (strong guarantee for all insertions that do not throw from user types).
+- Throwing from `Hash`, `KeyEqual` or a value constructor during insertion leaves the table unchanged (strong guarantee). Moves of `K` and `V` should be `noexcept`; if they are not, rehash falls back to copying when possible.
+- Debug builds (`HT_DEBUG`) assert iterator validity (generation counter) and probe-sequence completeness. Release builds have no such overhead.
+- No function calls `abort`, `exit` or writes to streams.
+
+## 10. Source layout
+
+```
+include/ht/
+  ht.hpp                  umbrella header
+  hash/siphash.hpp        SipHash-C-D, siphash13, HashKey, process_hash_key
+  hash/seeded.hpp         SeededHash
+  hash/fast.hpp           FastHash, Identity, hash_combine
+  concepts.hpp            Hasher, KeyEqual, ProbeStrategy
+  probe.hpp               Triangular, Linear, Quadratic, DoubleHash
+  detail/group.hpp        SSE2 / AVX2 / SWAR group operations
+  detail/raw_table.hpp    control bytes, probing, rehash
+  index_table.hpp         IndexTable
+  flat_map.hpp  flat_set.hpp  node_map.hpp  node_set.hpp
+  index_map.hpp  index_set.hpp
+  insert_only_map.hpp  string_map.hpp  counter.hpp  multi_map.hpp  dense_map.hpp  bi_map.hpp
+tests/unit/   tests/fuzz/   bench/   tools/   docs/   cmake/
+```
+
+## 11. quizerlib2 coverage (superset check)
+
+Needs read from quizerlib2 as of this writing. Each must be a documented, tested use case:
+
+| quizerlib2 usage | ht replacement |
+|---|---|
+| `qz::util::FlatMap<K,V>`: insert-only, `find` returns `V*`, `try_emplace(key, value)`, string keys, process-seeded hash | `ht::InsertOnlyMap`, also `ht::FlatMap::get` |
+| `qz::util::SeededHash`, `HashKey`, `process_hash_key`, `siphash<C,D>` | `ht::SeededHash`, `ht::HashKey`, `ht::process_hash_key`, `ht::siphash<C,D>` |
+| `WstringTransparentHash/Equal`, `WstringTransparentMap`, `WstringMap` (`operator[]` insert, const `operator[]` throws) | `ht::StringMap`, transparent hashers |
+| `unordered_set<String, Transparent...>` (word list) | `ht::StringSet` |
+| `unordered_map<StringView, WordAttributesView>` (views as keys) | `ht::FlatMap<std::u32string_view, ...>` (key type is a view; the caller guarantees lifetime) |
+| `unordered_map<uint32_t, std::array<Known,2>>` (dense or sparse ids) | `ht::DenseMap` |
+| Static lookup tables (`command_table`, `format_table`) | `ht::StringMap`, constructible from initializer lists |
+| Large values or order-sensitive iteration | `ht::IndexMap` |
+
+Also covered, because sibling libraries need them: stateful hash/equality functors, and `key -> count` and `key -> vector` maps (`Counter`, `MultiMap`).
+
+## 12. Performance requirements
+
+Benchmarks live in `bench/` and compare against `std::unordered_map`/`std::unordered_set` and a verbatim copy of quizerlib2's `FlatMap` (copied into `bench/baseline/`; quizerlib2 itself is never touched).
+
+Workloads: insert-only; lookup hit; lookup miss; erase-heavy; mixed 70/20/10; iteration; copy; reserve then fill. Key types: `uint32_t`, `uint64_t`, short and long `std::string`, `std::u32string_view`. Sizes: 16, 1k, 100k, 10M entries. Value sizes: 8, 64, 512 bytes.
+
+Acceptance gate: for every (workload, key, size) cell, the median of 15 runs of `ht::FlatMap` (default policies) is **at least as fast as** both baselines, within a 3% noise margin, on Linux x86-64 (GCC and Clang) and Windows x64 (MSVC). Memory per element must not exceed the baselines. `InsertOnlyMap` is compared against quizerlib2's `FlatMap` on its own workloads. A regression fails CI.
+
+The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 bytes, and iteration faster than `FlatMap` for all sizes.
+
+## 13. Testing
+
+- **Differential tests**: random operation sequences checked against `std::unordered_map` for every container, with key spaces chosen to force collisions, tombstones and rehash in place.
+- **Adversarial hashers**: constant hash, only-high-bits hash, only-low-bits hash, throwing hash.
+- **Probe strategies**: every built-in strategy tested at every capacity up to 2^16 for full coverage; tests are templated over all strategies and group widths (8, 16, 32).
+- **SipHash**: reference vectors, plus cross-check that SSE2/AVX2/SWAR group backends agree.
+- **Fuzzing** (libFuzzer on Linux): operation streams.
+- **Sanitizers**: ASan, UBSan on Linux (GCC, Clang) and ASan on MSVC; TSan for the process-key initialization.
+- **Allocator tests**: counting allocator (no leaks, all allocations balanced), stateful and propagating allocators, `std::pmr`.
+- **Complexity lint**: `tools/check_complexity.py` (section 3).
+
+## 14. Development process
+
+- Git, branch `main`; commits are small, imperative and in English. Commit messages carry **no** `Co-Authored-By` trailer.
+- Each milestone below ends with all tests green on both platforms.
+
+## 15. Milestones
+
+| ID | Content |
+|---|---|
+| M1 | Repository skeleton, CMake, CI, `hash/` (SipHash-1-3, SeededHash, FastHash), complexity lint |
+| M2 | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `FlatSet`/`FlatMap` with erase and tombstones |
+| M3 | Remaining probe strategies, AVX2 width, `InsertOnlyMap`, heterogeneous lookup, allocator support |
+| M4 | `IndexTable`, `IndexMap`, `IndexSet` |
+| M5 | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
+| M6 | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
+
+## 16. Open questions
+
+- Whether `IndexTable` should offer a 7-bit-tag-only mode (no per-slot index width choice) for very small tables.
+- Whether AVX2 is selected at compile time only, or also by runtime dispatch (default: compile time only).

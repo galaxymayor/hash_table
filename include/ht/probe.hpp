@@ -119,7 +119,7 @@ struct DoubleHash {
 template <class P, std::size_t Width>
 concept ProbeStrategy = requires(typename P::template Sequence<Width> sequence, std::size_t h1, std::size_t mask) {
     typename P::template Sequence<Width>;
-    typename P::template Sequence<Width>(h1, mask);
+    { typename P::template Sequence<Width>(h1, mask) } -> std::same_as<typename P::template Sequence<Width>>;
     { sequence.offset() } -> std::convertible_to<std::size_t>;
     sequence.next();
 };

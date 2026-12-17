@@ -12,6 +12,7 @@
 // (ht/hash/value.hpp), `SeededHash<>` finds a std::string key from a std::string_view or a string literal.
 // A hasher's results must not be stored, serialized, or used to decide any output order.
 
+#include "ht/detail/config.hpp"
 #include "ht/hash/engines.hpp"
 #include "ht/hash/value.hpp"
 
@@ -30,7 +31,7 @@ template <HashEngine Engine, class T = void>
 struct BasicHasher {
     using engine_type = Engine;
 
-    [[no_unique_address]] Engine engine{};
+    HT_NO_UNIQUE_ADDRESS Engine engine{};
 
     constexpr BasicHasher() = default;
     // Time: O(1)
@@ -50,7 +51,7 @@ struct BasicHasher<Engine, void> {
     using engine_type = Engine;
     using is_transparent = void;
 
-    [[no_unique_address]] Engine engine{};
+    HT_NO_UNIQUE_ADDRESS Engine engine{};
 
     constexpr BasicHasher() = default;
     // Time: O(1)

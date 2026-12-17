@@ -14,6 +14,7 @@
 
 #include <bit>
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -58,6 +59,17 @@ namespace detail {
 inline constexpr std::int8_t kEmpty = -128;
 inline constexpr std::int8_t kDeleted = -2;
 inline constexpr std::int8_t kSentinel = -1;
+
+// The control bytes shared by every table that has no slots: {SENTINEL, EMPTY, EMPTY, ...}, 32 bytes so that a group of
+// any supported width can be read from it. Never written. (A namespace-scope variable, not a function-local
+// `static constexpr` initialized by a lambda: MSVC left that one zero-filled.)
+constexpr std::array<std::int8_t, 32> make_empty_group() noexcept {
+    std::array<std::int8_t, 32> bytes{};
+    for (auto& byte : bytes) { byte = kEmpty; }
+    bytes[0] = kSentinel;
+    return bytes;
+}
+inline constexpr std::array<std::int8_t, 32> kEmptyGroup = make_empty_group();
 
 // True for a control byte that holds an element. Time: O(1)
 constexpr bool is_full(std::int8_t control) noexcept { return control >= 0; }

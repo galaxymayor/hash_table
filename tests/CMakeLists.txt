@@ -70,7 +70,11 @@ ht_add_test(index_map_test unit/index_map_test.cpp)
 ht_add_test(specialized_test unit/specialized_test.cpp)
 ht_add_test(fuzz_containers_driver fuzz/fuzz_containers.cpp)
 
-if(HT_HOST_RUNS_AVX2)
+if(HT_SANITIZERS)
+    # The AVX2 variants rebuild the same heavy sources; under a sanitizer they take minutes (MSVC Debug + ASan ran past
+    # ten minutes in CI). Release builds without sanitizers cover them.
+    message(STATUS "Sanitizers on: the AVX2 backend tests are not registered")
+elseif(HT_HOST_RUNS_AVX2)
     # The same sources built with AVX2 enabled: they then also exercise ht::backend::Avx2 (group width 32).
     ht_add_test(group_test_avx2 unit/group_test.cpp AVX2)
     ht_add_test(flat_set_test_avx2 unit/flat_set_test.cpp AVX2)

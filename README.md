@@ -2,7 +2,7 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: specification stage. No code yet. See [docs/SPEC.md](docs/SPEC.md).
+Status: milestone M1 in progress (SipHash-1-3 done; tables not started). See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 
@@ -33,6 +33,14 @@ target_link_libraries(my_target PRIVATE ht::ht)
 ht::FlatMap<std::uint32_t, int> m;
 m[7] = 1;
 if (int* v = m.get(7)) { ++*v; }
+```
+
+## Building the tests
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
 ```
 
 ## License

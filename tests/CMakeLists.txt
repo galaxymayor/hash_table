@@ -1,0 +1,21 @@
+# Unit tests use a tiny in-tree harness (tests/support/check.hpp) so the build needs no network access.
+
+function(ht_add_test name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE ht::ht)
+    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support)
+    if(MSVC)
+        target_compile_options(${name} PRIVATE /W4 /permissive- /Zc:__cplusplus)
+        if(HT_WARNINGS_AS_ERRORS)
+            target_compile_options(${name} PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+        if(HT_WARNINGS_AS_ERRORS)
+            target_compile_options(${name} PRIVATE -Werror)
+        endif()
+    endif()
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+ht_add_test(siphash_test unit/hash/siphash_test.cpp)

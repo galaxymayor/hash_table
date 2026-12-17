@@ -10,8 +10,8 @@ jobs:
     name: complexity lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
       - run: python tools/test_check_complexity.py
@@ -30,7 +30,7 @@ jobs:
           - { name: gcc-14 debug asan+ubsan,   cxx: g++-14,     pkg: g++-14,   build_type: Debug,   sanitizers: "address;undefined" }
           - { name: clang-18 debug asan+ubsan, cxx: clang++-18, pkg: clang-18, build_type: Debug,   sanitizers: "address;undefined" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install compiler and Ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build ${{ matrix.pkg }}
       - name: Configure
@@ -47,7 +47,7 @@ jobs:
   fuzz:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build the libFuzzer target
         run: >
           clang++-18 -std=c++2b -O1 -g -DHT_LIBFUZZER -fsanitize=fuzzer,address,undefined
@@ -69,8 +69,8 @@ jobs:
           - { name: msvc debug asan,     config: Debug,   sanitizers: "address", experimental: true }
     continue-on-error: ${{ matrix.experimental }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.x"
       # Warnings are not errors on MSVC until the first green run has confirmed the /W4 output is clean.

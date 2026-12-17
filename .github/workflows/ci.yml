@@ -44,6 +44,19 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the libFuzzer target
+        run: >
+          clang++-18 -std=c++2b -O1 -g -DHT_LIBFUZZER -fsanitize=fuzzer,address,undefined
+          -Iinclude tests/fuzz/fuzz_containers.cpp -o fuzz_containers
+      - name: Fuzz for 60 seconds
+        run: |
+          mkdir -p corpus
+          ./fuzz_containers corpus -max_total_time=60 -max_len=4096
+
   windows:
     name: ${{ matrix.name }}
     runs-on: windows-latest

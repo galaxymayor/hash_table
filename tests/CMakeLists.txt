@@ -68,6 +68,7 @@ ht_add_test(insert_only_map_test unit/insert_only_map_test.cpp)
 ht_add_test(index_table_test unit/index_table_test.cpp)
 ht_add_test(index_map_test unit/index_map_test.cpp)
 ht_add_test(specialized_test unit/specialized_test.cpp)
+ht_add_test(fuzz_containers_driver fuzz/fuzz_containers.cpp)
 
 if(HT_HOST_RUNS_AVX2)
     # The same sources built with AVX2 enabled: they then also exercise ht::backend::Avx2 (group width 32).

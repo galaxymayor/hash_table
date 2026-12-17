@@ -2,7 +2,7 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: milestones M1 (hashing, lint, CI), M2 (`FlatSet`, `FlatMap`) and M3 (probing strategies, AVX2, `InsertOnlyMap`) M4 (`IndexTable`, `IndexMap`, `IndexSet`) and M5 (`StringMap`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`) done; benchmarks and tuning (M6) are next. See [docs/SPEC.md](docs/SPEC.md).
+Status: milestones M1 (hashing, lint, CI), M2 (`FlatSet`, `FlatMap`) and M3 (probing strategies, AVX2, `InsertOnlyMap`), M4 (`IndexTable`, `IndexMap`, `IndexSet`) and M5 (`StringMap`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`) done; M6 (benchmarks, fuzzing) is under way: first results in [docs/BENCHMARKS.md](docs/BENCHMARKS.md), performance gate not yet met. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 

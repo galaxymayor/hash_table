@@ -1,0 +1,72 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: complexity lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - run: python tools/test_check_complexity.py
+      - run: python tools/check_complexity.py include/ht
+
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gcc-13 release,            cxx: g++-13,     pkg: g++-13,   build_type: Release, sanitizers: "" }
+          - { name: gcc-14 release,            cxx: g++-14,     pkg: g++-14,   build_type: Release, sanitizers: "" }
+          - { name: clang-18 release,          cxx: clang++-18, pkg: clang-18, build_type: Release, sanitizers: "" }
+          - { name: gcc-14 debug asan+ubsan,   cxx: g++-14,     pkg: g++-14,   build_type: Debug,   sanitizers: "address;undefined" }
+          - { name: clang-18 debug asan+ubsan, cxx: clang++-18, pkg: clang-18, build_type: Debug,   sanitizers: "address;undefined" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler and Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ${{ matrix.pkg }}
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DHT_SANITIZERS="${{ matrix.sanitizers }}"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: msvc release,        config: Release, sanitizers: "",        experimental: false }
+          # AddressSanitizer on MSVC is newer and less settled; a failure here does not fail the workflow.
+          - { name: msvc debug asan,     config: Debug,   sanitizers: "address", experimental: true }
+    continue-on-error: ${{ matrix.experimental }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      # Warnings are not errors on MSVC until the first green run has confirmed the /W4 output is clean.
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DHT_WARNINGS_AS_ERRORS=OFF
+          -DHT_SANITIZERS="${{ matrix.sanitizers }}"
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }}
+      - name: Test
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure

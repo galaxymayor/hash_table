@@ -44,7 +44,7 @@ void constexpr_matches_runtime() {
 // Flipping any one input bit flips each output bit with probability close to 1/2.
 template <class F>
 void check_avalanche(F hash, int input_bits, const char* name, double tolerance = 0.05) {
-    constexpr int samples = 20000;
+    constexpr int samples = 5000;  // sigma of a rate is ~0.007, far below the 0.05 tolerance
     std::mt19937_64 rng(99);
     for (int bit = 0; bit < input_bits; ++bit) {
         std::array<int, 64> flipped{};

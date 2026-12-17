@@ -2,7 +2,7 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: milestone M1 in progress (hash layer done; tables not started). See [docs/SPEC.md](docs/SPEC.md).
+Status: milestone M1 done (hash layer, complexity lint, CI); tables not started. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 
@@ -43,6 +43,11 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+`ctest` also runs the documentation lint (`tools/check_complexity.py`), which fails if a public class or function lacks a
+`Time: O(...)` comment. Pass `-DHT_SANITIZERS="address;undefined"` to build the tests with sanitizers (GCC, Clang; MSVC
+supports `address`). On MinGW, `ctest` puts the compiler's directory first on `PATH` so the matching `libstdc++-6.dll` is
+loaded; running a test executable by hand needs the same.
 
 ## License
 

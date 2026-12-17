@@ -15,7 +15,13 @@ function(ht_add_test name)
             target_compile_options(${name} PRIVATE -Werror)
         endif()
     endif()
+    if(MINGW)
+        # Avoid picking up a different libstdc++ DLL from PATH at run time.
+        target_link_options(${name} PRIVATE -static)
+    endif()
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
 ht_add_test(siphash_test unit/hash/siphash_test.cpp)
+ht_add_test(mix_test unit/hash/mix_test.cpp)
+ht_add_test(hashers_test unit/hash/hashers_test.cpp)

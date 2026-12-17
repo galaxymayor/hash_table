@@ -42,6 +42,7 @@ constexpr std::uint64_t load_le64(const std::byte* p) noexcept {
 // Time: O(count)  Space: O(1)
 constexpr std::uint64_t load_le_tail(const std::byte* p, std::size_t count) noexcept {
     std::uint64_t word = 0;
+    if (count == 0) { return word; }
     for (std::size_t i = count; i > 0; --i) { word = (word << 8) | std::to_integer<std::uint64_t>(p[i - 1]); }
     return word;
 }

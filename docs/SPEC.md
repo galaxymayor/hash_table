@@ -42,12 +42,16 @@ All public names live in namespace `ht`; implementation details in `ht::detail`.
 - `ht::SeededHash<T>` hashes string-like, integral, enum, pointer, `std::pair`, `std::tuple` and `std::array` keys with SipHash-1-3 under the process key. It is the **default hasher for string-like keys**.
 - Hash values differ between processes. They must not be stored, serialized, or decide any output order.
 
-### 4.2 Other hashers
+### 4.2 Engines, `hash_value` and hashers
 
-- `ht::FastHash<T>`: non-keyed, fast, good avalanche (multiply-xorshift mix for integers, a wyhash-class function for bytes). Documented as **not** collision-attack resistant. Default for integral and pointer keys.
-- `ht::Identity<T>`: for keys that are already well-distributed hashes.
-- `ht::hash_combine` helpers for composite keys.
-- A hasher is any type satisfying `ht::Hasher<H, K>`: `std::size_t h(const K&) const`. Stateful hashers are supported and stored by value in the table. A hasher with `using is_transparent = void;` enables heterogeneous lookup, exactly as in `std::unordered_map`.
+Hashing is split into three layers so that every key type works with every hash function.
+
+- **Engine** (`ht/hash/engines.hpp`): three operations, `bytes(span)`, `integer(uint64)` and `combine(seed, h)`. `FastEngine` is non-keyed (128-bit multiply folds; a wyhash-class byte hash) and not resistant to chosen-key collisions. `SipEngine` is SipHash-1-3 under an explicit key (default key zero, for deterministic tests). `ProcessSipEngine` is SipHash-1-3 under `process_hash_key()`.
+- **`ht::hash_value(engine, x)`** (`ht/hash/value.hpp`) hashes a value of any supported type with any engine: integers (sign- or zero-extended), enums, floating point (-0.0 equals +0.0, all NaNs equal), pointers, character strings and arrays, contiguous ranges of integers (as raw bytes, so `std::string`, `std::string_view`, `const char*` and string literals hash identically), tuple-like types, `optional`, `variant`, `monostate`, chrono durations and time points, anything with `std::hash`, and ordered or unordered ranges (the latter order-independently). Types of your own opt in through an ADL function `ht_hash(const Engine&, const T&)` built from `ht::hash_all`. Anything else is a compile error. The exact rules are in the header comment.
+- **Hashers** (`ht/hash/hashers.hpp`): `FastHash<T>`, `SeededHash<T>`, `KeyedHash<T>` (stateful), `Identity<T>`, and `DefaultHash<T>` (fast for numbers, enums and object pointers; keyed SipHash for strings and composites). `T = void` gives a transparent hasher that enables heterogeneous lookup. Stateless hashers are empty classes.
+- `ht::hash_combine(seed, h)` is the hand-written combiner for composite keys.
+
+Scalars, tuples of scalars, `fast_hash_bytes` and `siphash` are usable in constant expressions; hashing text and ranges is not (`std::as_bytes` is not constexpr).
 
 ## 5. Core design (SwissTable style)
 
@@ -181,8 +185,10 @@ The "light table" requested for large or heavy values. The table stores **only i
 include/ht/
   ht.hpp                  umbrella header
   hash/siphash.hpp        SipHash-C-D, siphash13, HashKey, process_hash_key
-  hash/seeded.hpp         SeededHash
-  hash/fast.hpp           FastHash, Identity, hash_combine
+  hash/mix.hpp            fast_mix, fast_hash_bytes, hash_combine (non-keyed primitives)
+  hash/engines.hpp        FastEngine, SipEngine, ProcessSipEngine
+  hash/value.hpp          hash_value, hash_all, HashEngine, the ht_hash customization point
+  hash/hashers.hpp        BasicHasher, FastHash, SeededHash, KeyedHash, Identity, DefaultHash
   concepts.hpp            Hasher, KeyEqual, ProbeStrategy
   probe.hpp               Triangular, Linear, Quadratic, DoubleHash
   detail/group.hpp        SSE2 / AVX2 / SWAR group operations

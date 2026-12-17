@@ -2,14 +2,15 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: milestone M1 in progress (SipHash-1-3 done; tables not started). See [docs/SPEC.md](docs/SPEC.md).
+Status: milestone M1 in progress (hash layer done; tables not started). See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 
 - SwissTable-style flat tables (`ht::FlatMap`, `ht::FlatSet`) with SSE2, AVX2 and portable SWAR group probing.
 - Tombstone-based erase with in-place rehash.
 - Selectable probing strategies (triangular, linear, quadratic, double hashing).
-- SipHash-1-3 keyed hashing (`ht::SeededHash`) as the default for string keys, plus a fast non-keyed hasher.
+- Hashing for almost any key type (`ht::hash_value`): integers, enums, floats, pointers, strings, ranges, tuples, optional, variant, chrono, `std::hash` types and user types via `ht_hash`.
+- Hashers: SipHash-1-3 keyed (`ht::SeededHash`, `ht::KeyedHash`) as the default for string keys, and a fast non-keyed one (`ht::FastHash`). Transparent forms support heterogeneous lookup.
 - Index containers (`ht::IndexMap`, `ht::IndexSet`, `ht::IndexTable`): values live in a `std::vector` and the table stores only indices.
 - Specialized containers: `InsertOnlyMap`, `StringMap`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`.
 - Every public function and class documents its asymptotic cost (`Time:` / `Space:`).

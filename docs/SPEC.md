@@ -1,6 +1,6 @@
 # ht — Specification
 
-Status: draft 1. This document is normative. "Must", "should" and "may" are used in the RFC 2119 sense.
+Status: all milestones implemented; the section 12 performance gate is not met (see `docs/BENCHMARKS.md`). This document is normative; where an implementation note below departs from an earlier plan, the note is current. "Must", "should" and "may" are used in the RFC 2119 sense.
 
 ## 1. Purpose and scope
 
@@ -19,7 +19,7 @@ Non-goals: ordered containers, concurrent containers, persistence/serialization,
 | Language | C++23 (`-std=c++23` / `/std:c++latest`). |
 | Platforms | Linux x86-64, Windows x64. Other targets must compile but are untested. |
 | Compilers | GCC 13+, Clang 17+, MSVC 19.38+ (VS 2022 17.8). |
-| Dependencies | Standard library only. Tests and benchmarks may fetch GoogleTest and Google Benchmark. |
+| Dependencies | Standard library only. Tests use a small in-tree harness (`tests/support/check.hpp`) and benchmarks a hand-written driver, so building needs no network access. |
 | Packaging | CMake `INTERFACE` target `ht::ht`; headers under `include/ht/`. |
 | SIMD | The group **width** (a layout property) and the group **backend** (an instruction-set property) are separate. Default width is 16 on every target. Backends: SSE2 (x86-64 baseline), AVX2 (width 32 only, and only when named explicitly as `backend::Avx2`), and a portable SWAR fallback. Backends must produce identical results for a given width. All selection is at compile time; there is no runtime CPU dispatch (section 5.1). |
 
@@ -198,10 +198,14 @@ include/ht/
   detail/group.hpp        SSE2 / AVX2 / SWAR group operations
   detail/raw_table.hpp    control bytes, probing, rehash
   index_table.hpp         IndexTable
-  flat_map.hpp  flat_set.hpp  node_map.hpp  node_set.hpp
+  load_policy.hpp         LoadPolicy, DefaultLoadPolicy
+  detail/config.hpp       compiler macros (HT_NO_UNIQUE_ADDRESS, HT_ASSERT, ...)
+  detail/index_store.hpp  engine shared by IndexMap and IndexSet
+  flat_map.hpp  flat_set.hpp  insert_only_map.hpp
   index_map.hpp  index_set.hpp
-  insert_only_map.hpp  string_map.hpp  counter.hpp  multi_map.hpp  dense_map.hpp  bi_map.hpp
-tests/unit/   tests/fuzz/   bench/   tools/   docs/   cmake/
+  string_map.hpp (StringMap, StringSet)  counter.hpp  multi_map.hpp  dense_map.hpp  bi_map.hpp
+  node_map.hpp (NodeMap, NodeSet)
+tests/unit/   tests/support/   tests/fuzz/   bench/   tools/   docs/
 ```
 
 ## 11. quizerlib2 coverage (superset check)
@@ -231,16 +235,16 @@ Acceptance gate: for every (workload, key, size) cell, the median of 15 runs of 
 
 The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 bytes, and iteration faster than `FlatMap` for all sizes.
 
-Status: the first measurements (MinGW GCC only) are in `docs/BENCHMARKS.md`. The gate is not established: hit lookups against quizerlib2's `FlatMap` are never clearly faster (measurements too noisy to say by how much), and `IndexMap` hit lookups at 100k entries and above miss the 10% target. Both are open items.
+Status: measurements so far (MinGW GCC on Windows, GCC 15 on WSL2; no Clang or MSVC) are in `docs/BENCHMARKS.md`. The gate is not established: hit lookups against quizerlib2's `FlatMap` are never clearly faster (about 8% slower at 2M entries on Linux, otherwise within the noise), and `IndexMap` hit lookups at 100k entries and above miss the 10% target. Both are open items.
 
 ## 13. Testing
 
 - **Differential tests**: random operation sequences checked against `std::unordered_map` for every container, with key spaces chosen to force collisions, tombstones and rehash in place.
-- **Adversarial hashers**: constant hash, only-high-bits hash, only-low-bits hash, throwing hash.
-- **Probe strategies**: every built-in strategy tested at every capacity up to 2^16 for full coverage; tests are templated over all strategies and group widths (8, 16, 32).
+- **Adversarial hashers**: constant hash, only-high-bits hash, only-low-bits hash, identity hash (all in the `FlatSet` tests), a weak hash in the fuzzer, and a throwing hash in the `IndexMap` tests.
+- **Probe strategies**: every built-in strategy is checked to visit every group of the ring exactly once, at every power-of-two ring size up to 2^14, for widths 8, 16 and 32 and several start positions; the table tests are templated over all strategies and over width and backend configurations.
 - **SipHash**: reference vectors, plus cross-check that SSE2/AVX2/SWAR group backends agree.
-- **Fuzzing** (libFuzzer on Linux): operation streams.
-- **Sanitizers**: ASan, UBSan on Linux (GCC, Clang) and ASan on MSVC; TSan for the process-key initialization.
+- **Fuzzing**: `tests/fuzz/fuzz_containers.cpp` applies byte-encoded operation streams to `FlatMap`, `IndexMap` and a `std::unordered_map` model with a deliberately weak hasher. It runs as a stand-alone driver in ctest and, built with Clang and `-DHT_LIBFUZZER`, as a libFuzzer target (CI job `fuzz`).
+- **Sanitizers**: ASan and UBSan with GCC on Linux have been run clean; the CI workflow also requests them with Clang and ASan with MSVC. TSan for the process-key initialization is **not done**.
 - **Allocator tests**: counting allocator (no leaks, all allocations balanced), stateful and propagating allocators, `std::pmr`.
 - **Complexity lint**: `tools/check_complexity.py` (section 3).
 
@@ -258,7 +262,7 @@ Status: the first measurements (MinGW GCC only) are in `docs/BENCHMARKS.md`. The
 | M3 (done) | Remaining probe strategies, AVX2 backend for width 32, `InsertOnlyMap`, heterogeneous lookup and allocator-propagation tests |
 | M4 (done) | `IndexTable`, `IndexMap`, `IndexSet` |
 | M5 (done) | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
-| M6 (partly done: benchmark harness, first results in `docs/BENCHMARKS.md`, fuzz harness; section 12 gate not yet met) | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
+| M6 (code done, gate not met) | Benchmark harness and baseline copy, load-factor measurements, fuzz target, documentation. Open: the section 12 gate (`docs/BENCHMARKS.md`), the full benchmark matrix, a first green CI run. |
 
 ## 16. Decisions and open questions
 
@@ -271,6 +275,17 @@ Resolved:
 
 Open:
 
-- The load defaults in section 5.1 are starting values; M6 benchmarks decide the final numbers per width, probe strategy and container.
-- Whether `GroupWidth<32>` should beat width 16 in the section 12 benchmarks on any workload. If it never does, it stays available but documented as experimental.
+- The load defaults in section 5.1 stayed at their starting values: the one tuning run (width 16, triangular, `FlatMap`) found no change justified. Other widths, probes and containers were not measured.
+- `GroupWidth<32>` did not beat width 16 in the informal timings, so it is documented as experimental; it is not part of the benchmark runs in `docs/BENCHMARKS.md`.
+- The section 12 gate: hit lookups are not clearly faster than quizerlib2's `FlatMap`, `IndexMap` hits at 100k entries and above are 30% to 50% slower than `FlatMap`'s, and the full matrix of sizes, key types and compilers has not been measured.
 - Whether `IndexTable`'s `Index` width should be picked automatically from `reserve()` hints (default: no, it is an explicit template argument).
+
+## 17. Implementation notes and pitfalls
+
+- **MSVC and empty members.** MSVC places an empty `[[msvc::no_unique_address]]` member at offset 0, overlapping the first real member, and value-initializing it writes a byte there. Classes that hold empty hasher, equality or allocator members therefore declare them **before** every other data member (`RawTable`, `IndexTable`, `IndexStore`). Do not reorder them.
+- **Empty tables** share one static group of control bytes (`detail::kEmptyGroup`, a namespace-scope `constexpr` array; a function-local `static constexpr` initialized by a lambda was zero-filled by MSVC), so a lookup in an empty table needs no special case and an empty table never allocates.
+- **Allocator member** is default-initialized, not value-initialized, so tables work with allocators that have no default constructor (such as a counting allocator holding a pointer).
+- **Prefetch.** `find_index` prefetches the slot at the first probe position while it reads the control bytes. It helps hit-heavy workloads on large tables and costs a little on misses (`docs/BENCHMARKS.md`).
+- **Iteration** checks the next control byte before falling back to a group scan.
+- **Portability.** `-Wconversion` and `-Wsign-conversion` differ between compilers and data models (for example `std::mt19937::result_type` is 64-bit on LP64 Linux), so warnings-as-errors can fail on one platform only.
+

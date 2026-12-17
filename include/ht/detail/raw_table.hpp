@@ -233,6 +233,9 @@ public:
     std::size_t find_index(const K& key, std::size_t hash) const {
         const std::int8_t h2v = h2(hash);
         Sequence sequence(h1(hash), capacity_);
+        // The slots are a separate array from the control bytes: start fetching the slot line for the first probe
+        // position now, so that its cache miss overlaps with the control-byte miss.
+        HT_PREFETCH(slots_ + sequence.offset());
         while (true) {
             const std::int8_t* group = ctrl_ + sequence.offset();
             for (unsigned i : G::match(group, h2v)) {

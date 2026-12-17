@@ -172,3 +172,26 @@ not justify a change. The trade-off is real: a workload dominated by misses on a
 
 Width 32 (including the AVX2 backend) was not faster than width 16 in earlier informal timings and is not part of
 these runs. It stays available and tested, but it is **experimental**: do not choose it without measuring.
+
+## Linux (WSL2 Ubuntu, GCC 15.2, `-O2`), hit lookups and slot prefetch
+
+Same harness, `u64 -> 8 B`; one process per container (`ht_bench qz`, `ht_bench flat`), so the numbers are less
+comparable between containers than within one run. WSL is a virtual machine, so noise is still present (repeats of one
+cell differ by 10% to 25% at 2M entries).
+
+| hit lookup, ns | 1k | 100k | 2M |
+|---|---|---|---|
+| `qz::FlatMap` | 4.5 | 18.9 | 35.9 |
+| `ht::FlatMap` before prefetch | 3.5 | 7.2 | 41.4 (47.5, 42.6, 50.7 in three repeats) |
+| `ht::FlatMap` with prefetch | not remeasured | not remeasured | 39.0, 39.1, 39.6 |
+
+Reading: at 1k and 100k entries `ht::FlatMap` hits were faster than the baseline on Linux, so the Windows result
+(3.2 against 2.7 ns at 1k) is not a general property. At 2M entries the table is memory bound and the SwissTable layout
+pays for two cache misses (control bytes, then the slot), where the baseline's slot holds hash, key and value together
+and costs one. `find_index` now issues a prefetch of the slot at the first probe position before reading the control
+bytes. At 2M entries this brought hits from 41 to 50 ns down to about 39 ns, and mixed from 122 to 217 ns down to 107 to
+145 ns, but it made misses slower (8.5 to 11.9 ns up to 13.6 ns), because a miss never needs the slot. It is kept because
+a miss is still 3x faster than the baseline's 50 ns and hit-heavy workloads gain more than they lose. It does not close
+the gap: at 2M entries `ht::FlatMap` hits remain about 8% slower than `qz::FlatMap` in this measurement, so the
+section 12 gate is still not met for large tables on Linux either. Closing it needs a layout change (for example storing
+small values next to their control group), which is not planned.

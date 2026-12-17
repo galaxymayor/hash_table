@@ -17,9 +17,11 @@
 #if defined(__GNUC__) || defined(__clang__)
 #define HT_LIKELY(x) (__builtin_expect(static_cast<bool>(x), 1))
 #define HT_UNLIKELY(x) (__builtin_expect(static_cast<bool>(x), 0))
+#define HT_PREFETCH(address) __builtin_prefetch(address)
 #else
 #define HT_LIKELY(x) (static_cast<bool>(x))
 #define HT_UNLIKELY(x) (static_cast<bool>(x))
+#define HT_PREFETCH(address) ((void)(address))
 #endif
 
 // HT_ASSERT checks internal invariants when HT_DEBUG is defined (the tests define it in Debug builds).

@@ -3,6 +3,7 @@
 #include "ht/flat_map.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <memory_resource>
 #include <random>
@@ -13,9 +14,9 @@
 
 namespace {
 
-template <class Width>
+template <class Width, class Probe = ht::probe::Triangular>
 using Map = ht::FlatMap<std::uint64_t, std::uint64_t, ht::FastHash<std::uint64_t>, std::equal_to<std::uint64_t>,
-                        std::allocator<std::pair<const std::uint64_t, std::uint64_t>>, ht::probe::Triangular, Width>;
+                        std::allocator<std::pair<const std::uint64_t, std::uint64_t>>, Probe, Width>;
 
 template <class M>
 bool same_contents(const M& map, const std::unordered_map<std::uint64_t, std::uint64_t>& reference) {
@@ -74,11 +75,11 @@ void random_operations(std::uint64_t seed, std::uint64_t key_space, int operatio
     HT_CHECK(same_contents(map, reference));
 }
 
-template <class Width>
+template <class Width, class Probe = ht::probe::Triangular>
 void behaves_like_unordered_map() {
-    random_operations<Map<Width>>(1, 50, 20000);
-    random_operations<Map<Width>>(2, 5000, 40000);
-    random_operations<Map<Width>>(3, 1000000, 20000);
+    random_operations<Map<Width, Probe>>(1, 50, 20000);
+    random_operations<Map<Width, Probe>>(2, 5000, 40000);
+    random_operations<Map<Width, Probe>>(3, 1000000, 20000);
 }
 
 void access_functions() {
@@ -364,6 +365,82 @@ void unequal_allocators_move_element_wise() {
     HT_CHECK(one.bytes_live >= 0 && two.bytes_live >= 0);
 }
 
+// An allocator that propagates on copy assignment, move assignment and swap, and records which allocator id owns every
+// block, so freeing a block with the wrong allocator is detected.
+struct OwnerRegistry {
+    std::map<void*, int> owner;
+    long long wrong_frees = 0;
+    static OwnerRegistry& get() {
+        static OwnerRegistry registry;
+        return registry;
+    }
+};
+
+template <class T>
+struct PropagatingAllocator {
+    using value_type = T;
+    using propagate_on_container_copy_assignment = std::true_type;
+    using propagate_on_container_move_assignment = std::true_type;
+    using propagate_on_container_swap = std::true_type;
+    int id;
+    explicit PropagatingAllocator(int i) : id(i) {}
+    template <class U>
+    PropagatingAllocator(const PropagatingAllocator<U>& other) noexcept : id(other.id) {}
+    T* allocate(std::size_t n) {
+        T* p = std::allocator<T>{}.allocate(n);
+        OwnerRegistry::get().owner[p] = id;
+        return p;
+    }
+    void deallocate(T* p, std::size_t n) noexcept {
+        auto& registry = OwnerRegistry::get();
+        const auto it = registry.owner.find(p);
+        if (it == registry.owner.end() || it->second != id) { ++registry.wrong_frees; }
+        if (it != registry.owner.end()) { registry.owner.erase(it); }
+        std::allocator<T>{}.deallocate(p, n);
+    }
+    template <class U>
+    friend bool operator==(const PropagatingAllocator& a, const PropagatingAllocator<U>& b) noexcept {
+        return a.id == b.id;
+    }
+};
+
+void propagating_allocators() {
+    using A = PropagatingAllocator<std::pair<const int, std::string>>;
+    using M = ht::FlatMap<int, std::string, ht::FastHash<int>, std::equal_to<int>, A>;
+    {
+        M a{A(1)}, b{A(2)}, c{A(3)}, d{A(4)};
+        for (int i = 0; i < 300; ++i) { a[i] = std::string(30, 'a') + std::to_string(i); }
+        for (int i = 0; i < 50; ++i) { b[1000 + i] = std::string(30, 'b'); }
+        for (int i = 0; i < 20; ++i) { c[2000 + i] = std::string(30, 'c'); }
+        d[1] = std::string(30, 'd');
+
+        b = a;  // copy assignment propagates the allocator: b now allocates with id 1, and frees its old memory with id 2
+        HT_CHECK(b.get_allocator().id == 1);
+        HT_CHECK(b == a);
+        c = std::move(a);  // move assignment propagates and steals
+        HT_CHECK(c.get_allocator().id == 1 && c.size() == 300);
+        HT_CHECK(a.empty());  // NOLINT
+        swap(b, d);  // swap exchanges the allocators together with the storage
+        HT_CHECK(b.get_allocator().id == 4 && b.size() == 1);
+        HT_CHECK(d.get_allocator().id == 1 && d.size() == 300);
+        M copy(c);  // copy construction: select_on_container_copy_construction returns the same allocator (id 1)
+        HT_CHECK(copy.get_allocator().id == 1 && copy == c);
+        M moved_alloc(std::move(copy), A(1));  // equal allocators: steals
+        HT_CHECK(moved_alloc == c && copy.empty());  // NOLINT
+    }
+    HT_CHECK(OwnerRegistry::get().wrong_frees == 0);  // every block was freed by the allocator that made it
+    HT_CHECK(OwnerRegistry::get().owner.empty());      // and nothing leaked
+}
+
+void class_is_compact_and_nothrow_movable() {
+    using M = ht::FlatMap<int, int>;
+    static_assert(sizeof(M) == 5 * sizeof(void*));
+    static_assert(std::is_nothrow_move_constructible_v<M>);
+    static_assert(std::is_nothrow_move_assignable_v<M>);
+    static_assert(std::is_nothrow_swappable_v<M>);
+    HT_CHECK(true);
+}
+
 struct CountingResource : std::pmr::memory_resource {
     long long allocations = 0, deallocations = 0;
     void* do_allocate(std::size_t bytes, std::size_t align) override {
@@ -393,6 +470,9 @@ void polymorphic_allocator() {
 template <class Width>
 void run_width() {
     behaves_like_unordered_map<Width>();
+    behaves_like_unordered_map<Width, ht::probe::Linear>();
+    behaves_like_unordered_map<Width, ht::probe::Quadratic>();
+    behaves_like_unordered_map<Width, ht::probe::DoubleHash>();
 }
 
 void all() {
@@ -411,6 +491,8 @@ void all() {
     allocator_use_is_balanced();
     unequal_allocators_move_element_wise();
     polymorphic_allocator();
+    propagating_allocators();
+    class_is_compact_and_nothrow_movable();
 }
 
 }  // namespace

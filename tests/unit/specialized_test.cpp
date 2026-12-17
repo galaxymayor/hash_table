@@ -92,7 +92,7 @@ void dense_map() {
     std::map<std::uint32_t, std::string> model;
     std::mt19937 rng(5);
     for (int i = 0; i < 5000; ++i) {
-        const std::uint32_t key = rng() % 3 == 0 ? 100 + rng() % 400 : rng() % 100;
+        const auto key = static_cast<std::uint32_t>(rng() % 3 == 0 ? 100 + rng() % 400 : rng() % 100);
         switch (rng() % 3) {
             case 0: {
                 const auto [value, inserted] = map.try_emplace(key, std::to_string(i));

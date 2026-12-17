@@ -170,7 +170,8 @@ void copy_move_swap() {
     HT_CHECK(assigned.size() == 251);
     a.swap(assigned);
     HT_CHECK(a.size() == 251 && assigned.size() == 250);
-    a = a;  // self copy-assign is a no-op
+    const auto& same = a;
+    a = same;  // self copy-assign is a no-op
     HT_CHECK(a.size() == 251);
     Set<C> from_list = {1, 2, 3, 2, 1};
     HT_CHECK(from_list.size() == 3);
@@ -223,7 +224,7 @@ void string_keys_and_heterogeneous_lookup() {
     HT_CHECK(set.erase("key7") == 0);
     HT_CHECK(!set.emplace("key8").second);
     HT_CHECK(set.emplace("fresh").second);
-    HT_CHECK(set.emplace(5, 'x').first->size() == 5);  // std::string(5, 'x')
+    HT_CHECK(set.emplace(std::size_t{5}, 'x').first->size() == 5);  // std::string(5, 'x')
 
     ht::FlatSet<std::string> plain;  // default: DefaultHash<std::string>, equal_to<std::string>
     plain.insert("a");

@@ -34,15 +34,15 @@ public:
 
     IndexStore() = default;
     IndexStore(std::size_t min_elements, const Hash& hash, const KeyEq& equal, const Alloc& alloc)
-        : entries_(EntryAlloc(alloc)), hashes_(HashAlloc(alloc)), table_(IndexAlloc(alloc)), hash_(hash), equal_(equal) {
+        : hash_(hash), equal_(equal), entries_(EntryAlloc(alloc)), hashes_(HashAlloc(alloc)), table_(IndexAlloc(alloc)) {
         if (min_elements > 0) { reserve(min_elements); }
     }
     IndexStore(const IndexStore& other, const Alloc& alloc)
-        : entries_(other.entries_, EntryAlloc(alloc)),
+        : hash_(other.hash_),
+          equal_(other.equal_),
+          entries_(other.entries_, EntryAlloc(alloc)),
           hashes_(other.hashes_, HashAlloc(alloc)),
-          table_(other.table_, IndexAlloc(alloc)),
-          hash_(other.hash_),
-          equal_(other.equal_) {}
+          table_(other.table_, IndexAlloc(alloc)) {}
     IndexStore(const IndexStore&) = default;
     IndexStore(IndexStore&&) = default;
     IndexStore& operator=(const IndexStore&) = default;
@@ -210,11 +210,13 @@ public:
     }
 
 private:
+    // Empty members come first: MSVC overlaps an empty [[msvc::no_unique_address]] member with the first member and
+    // value-initializing it writes a byte there, so anything declared before it would be corrupted.
+    HT_NO_UNIQUE_ADDRESS Hash hash_{};
+    HT_NO_UNIQUE_ADDRESS KeyEq equal_{};
     entry_vector entries_;
     hash_vector hashes_;  // parallel to entries_ when StoreHash, otherwise empty
     table_type table_;
-    HT_NO_UNIQUE_ADDRESS Hash hash_{};
-    HT_NO_UNIQUE_ADDRESS KeyEq equal_{};
 };
 
 }  // namespace ht::detail

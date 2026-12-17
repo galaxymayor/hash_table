@@ -228,13 +228,7 @@ private:
     static constexpr std::int8_t h2(std::size_t hash) noexcept { return static_cast<std::int8_t>(hash & 0x7f); }
 
     static std::int8_t* empty_ctrl() noexcept {
-        static constexpr std::array<std::int8_t, 32> group = [] {
-            std::array<std::int8_t, 32> bytes{};
-            bytes.fill(detail::kEmpty);
-            bytes[0] = detail::kSentinel;
-            return bytes;
-        }();
-        return const_cast<std::int8_t*>(group.data());
+        return const_cast<std::int8_t*>(detail::kEmptyGroup.data());
     }
 
     static std::size_t capacity_for(std::size_t count) {
@@ -389,12 +383,14 @@ private:
         growth_left_ = other.growth_left_;
     }
 
+    // Empty members come first: MSVC overlaps an empty [[msvc::no_unique_address]] member with the first member and
+    // value-initializing it writes a byte there, so anything declared before it would be corrupted.
+    HT_NO_UNIQUE_ADDRESS Alloc alloc_;  // no `{}`: see RawTable
     std::int8_t* ctrl_ = empty_ctrl();
     Index* slots_ = nullptr;
     std::size_t size_ = 0;
     std::size_t capacity_ = 0;
     std::size_t growth_left_ = 0;
-    HT_NO_UNIQUE_ADDRESS Alloc alloc_{};
 };
 
 }  // namespace ht

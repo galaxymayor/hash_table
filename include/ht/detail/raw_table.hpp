@@ -364,13 +364,7 @@ private:
 
     // The control bytes of a table with no slots: {SENTINEL, EMPTY, EMPTY, ...}. Never written.
     static std::int8_t* empty_ctrl() noexcept {
-        static constexpr std::array<std::int8_t, 32> group = [] {
-            std::array<std::int8_t, 32> bytes{};
-            bytes.fill(kEmpty);
-            bytes[0] = kSentinel;
-            return bytes;
-        }();
-        return const_cast<std::int8_t*>(group.data());
+        return const_cast<std::int8_t*>(detail::kEmptyGroup.data());
     }
 
     // The smallest capacity (2^k - 1) of at least kMinCapacity that holds `count` elements.
@@ -610,14 +604,16 @@ private:
         }
     }
 
+    // Empty members come first: MSVC overlaps an empty [[msvc::no_unique_address]] member with the first member and
+    // value-initializing it writes a byte there, so anything declared before it would be corrupted.
+    HT_NO_UNIQUE_ADDRESS Hash hash_{};
+    HT_NO_UNIQUE_ADDRESS KeyEq equal_{};
+    HT_NO_UNIQUE_ADDRESS Alloc alloc_;  // no `{}`: a table of a non-default-constructible allocator has no default constructor
     std::int8_t* ctrl_ = empty_ctrl();
     slot_type* slots_ = nullptr;
     std::size_t size_ = 0;
     std::size_t capacity_ = 0;
     std::size_t growth_left_ = 0;
-    HT_NO_UNIQUE_ADDRESS Hash hash_{};
-    HT_NO_UNIQUE_ADDRESS KeyEq equal_{};
-    HT_NO_UNIQUE_ADDRESS Alloc alloc_{};
 };
 
 }  // namespace ht::detail

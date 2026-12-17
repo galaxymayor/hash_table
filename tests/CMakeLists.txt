@@ -49,6 +49,13 @@ function(ht_add_test name)
     endif()
     target_compile_definitions(${name} PRIVATE $<$<CONFIG:Debug>:HT_DEBUG>)
     add_test(NAME ${name} COMMAND ${name})
+    if(MSVC AND HT_SANITIZERS)
+        # The AddressSanitizer runtime is a DLL in the compiler's own directory (clang_rt.asan_dynamic-*.dll). Without
+        # the Visual Studio environment it is not on PATH and the test dies with 0xC0000135 (or hangs under ctest).
+        get_filename_component(ht_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        set_tests_properties(${name} PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${ht_compiler_dir}")
+    endif()
     if(MINGW)
         # MinGW binaries load libstdc++-6.dll from PATH. Another MinGW earlier on PATH (Git for Windows, Strawberry
         # Perl, MSYS2) can supply an older copy and the test then fails to start. Put the compiler's own directory first.

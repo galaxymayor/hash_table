@@ -85,23 +85,5 @@ jobs:
           -DHT_SANITIZERS="${{ matrix.sanitizers }}"
       - name: Build
         run: cmake --build build --config ${{ matrix.config }}
-      # Diagnostics for the sanitizer job: siphash_test takes 0.2 s locally but timed out in CI. Run it once by hand with
-      # a short limit and report how it ended and whether the ASan runtime DLL can be found.
-      - name: Diagnose a hanging test (sanitizer builds)
-        if: matrix.sanitizers != ''
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $exe = Get-ChildItem -Recurse build -Filter siphash_test.exe | Select-Object -First 1
-          Write-Host "exe: $($exe.FullName)"
-          where.exe clang_rt.asan_dynamic-x86_64.dll
-          $p = Start-Process -FilePath $exe.FullName -PassThru -NoNewWindow
-          if (-not $p.WaitForExit(30000)) {
-            Write-Host "still running after 30 s; loaded modules:"
-            $p.Refresh(); $p.Modules | ForEach-Object { Write-Host $_.ModuleName }
-            Stop-Process -Id $p.Id -Force
-          } else {
-            Write-Host "exit code: $($p.ExitCode)"
-          }
       - name: Test
         run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure --timeout 300

@@ -2,7 +2,7 @@
 
 A header-only C++23 library of hash tables, so that other projects do not have to write their own.
 
-Status: milestone M1 done (hash layer, complexity lint, CI); tables not started. See [docs/SPEC.md](docs/SPEC.md).
+Status: milestones M1 (hashing, lint, CI) and M2 (`FlatSet`, `FlatMap`) done; other containers and probing strategies are planned. See [docs/SPEC.md](docs/SPEC.md).
 
 ## Planned features
 
@@ -34,6 +34,7 @@ target_link_libraries(my_target PRIVATE ht::ht)
 ht::FlatMap<std::uint32_t, int> m;
 m[7] = 1;
 if (int* v = m.get(7)) { ++*v; }
+m.erase(7);
 ```
 
 ## Building the tests

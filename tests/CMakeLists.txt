@@ -25,6 +25,7 @@ function(ht_add_test name)
             target_link_options(${name} PRIVATE -fsanitize=${ht_sanitizer_list})
         endif()
     endif()
+    target_compile_definitions(${name} PRIVATE $<$<CONFIG:Debug>:HT_DEBUG>)
     add_test(NAME ${name} COMMAND ${name})
     if(MINGW)
         # MinGW binaries load libstdc++-6.dll from PATH. Another MinGW earlier on PATH (Git for Windows, Strawberry
@@ -38,6 +39,9 @@ endfunction()
 ht_add_test(siphash_test unit/hash/siphash_test.cpp)
 ht_add_test(mix_test unit/hash/mix_test.cpp)
 ht_add_test(hashers_test unit/hash/hashers_test.cpp)
+ht_add_test(group_test unit/group_test.cpp)
+ht_add_test(flat_set_test unit/flat_set_test.cpp)
+ht_add_test(flat_map_test unit/flat_map_test.cpp)
 
 # Documentation lint: every public declaration states its complexity (docs/SPEC.md section 3), and the lint's own tests.
 find_package(Python3 COMPONENTS Interpreter)

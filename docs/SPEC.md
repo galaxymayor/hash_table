@@ -59,10 +59,10 @@ Scalars, tuples of scalars, `fast_hash_bytes` and `siphash` are usable in consta
 
 `ht::detail::RawTable` is the engine shared by every set/map in this library.
 
-- Capacity is a power of two, minus nothing: slot count `c = 2^k`, `k >= group_width_log2`.
-- A **control byte array** with one byte per slot, plus `Width - 1` cloned bytes at the end so a group load never wraps.
+- The slot count is `c = 2^k - 1` with `c >= Width - 1` (15, 31, 63, ... for width 16). Probe positions are taken modulo `2^k = c + 1`, so the position `c` acts as one extra, never-full slot that holds the sentinel. This is the layout Abseil uses; it lets iteration stop at a sentinel byte and lets a group load at any position read the next bytes without wrapping.
+- A **control byte array** of `c + Width` bytes: one per slot, `control[c] = SENTINEL`, and `Width - 1` cloned bytes `control[c + 1 + i] = control[i]` after it.
 - Control byte values: `EMPTY = 0b1000'0000`, `DELETED = 0b1111'1110` (tombstone), `SENTINEL = 0b1111'1111`, **full = 0b0hhh'hhhh** where `h` is the 7 low-order bits of the hash (H2). The slot index comes from the remaining bits (H1).
-- A **slot array** stored separately from the control bytes (one allocation for both is allowed).
+- A **slot array** after the control bytes, in the same allocation. A table that never held an element owns no memory: its control pointer is a static group `{SENTINEL, EMPTY, ...}`, so lookups on it need no special case.
 - Group width `Width` is a template parameter: 16 (default), 32 (opt-in via `ht::GroupWidth<32>`, requires an AVX2 or SWAR backend) or 8. **The default never depends on compiler flags or the target**, so the type `ht::FlatMap<K, V>` has the same layout in every translation unit (no ODR hazard). Only the backend (SSE2, NEON, SWAR) follows the target, and it does not change layout or behavior.
 - `GroupWidth<32>` on a build without AVX2 compiles to the SWAR backend, not an error, so code is portable; benchmarks report which backend ran.
 - Rationale for no runtime dispatch: a per-call indirect call prevents inlining of a ~1-2 ns operation, and a runtime-chosen width would make layout a runtime property of every table.
@@ -96,7 +96,7 @@ Time: expected O(1) hash probes plus one O(m) key comparison per H2 match; worst
 
 ### 5.4 Small tables
 
-An empty table owns no memory. Tables with capacity smaller than `Width` use a single group and a reduced probing path.
+There is no special path for small tables: the smallest allocation has `Width - 1` slots (15 for width 16), and the first insertion allocates it. An empty table owns no memory (section 5.1).
 
 ## 6. Probing strategies (selectable)
 
@@ -135,7 +135,7 @@ Every container accepts `Hash`, `KeyEqual`, `Allocator`, `ProbeStrategy` and `Gr
 API: the `std::unordered_map` surface (`insert`, `emplace`, `try_emplace`, `insert_or_assign`, `operator[]`, `at`, `find`, `contains`, `count`, `erase` (key, iterator, range), `clear`, `reserve`, `swap`, `size`, `empty`, `capacity`, iteration, `operator==`, range and initializer-list construction, `insert_range` (C++23), `erase_if` free function), without bucket interface and node handles. Additional lookups, for callers that do not want iterators:
 
 - `V* get(const K&) noexcept` and `const V* get(const K&) const noexcept`: pointer or null (this is what quizerlib2's `FlatMap::find` returns).
-- `std::pair<V*, bool> try_emplace(...)` returns a pointer to the value, not an iterator, via `try_emplace_ptr`.
+- `try_emplace` and `insert_or_assign` construct in place and return an iterator and a flag, as in the standard; `emplace` builds a temporary `std::pair<K, V>` first, so prefer `try_emplace`.
 
 All lookups are heterogeneous when both `Hash` and `KeyEqual` are transparent.
 
@@ -175,7 +175,9 @@ The "light table" requested for large or heavy values. The table stores **only i
 ## 9. Error handling and guarantees
 
 - `at()` throws `std::out_of_range`. Allocation failure throws `std::bad_alloc` and leaves the table unchanged (strong guarantee for all insertions that do not throw from user types).
-- Throwing from `Hash`, `KeyEqual` or a value constructor during insertion leaves the table unchanged (strong guarantee). Moves of `K` and `V` should be `noexcept`; if they are not, rehash falls back to copying when possible.
+- Throwing from `Hash`, `KeyEqual` or an element constructor during insertion leaves the table unchanged (strong guarantee), including when the insertion triggers a rehash that then fails.
+- A rehash moves elements when `K` and `V` are nothrow-move-constructible (or not copyable), and copies them into the new table otherwise, so a throwing copy leaves the old table in place. Purging tombstones in place needs nothrow moves and is replaced by a copying rebuild of the same size when moves may throw.
+- **Hasher requirement:** `Hash` must not throw for a key that is already stored in the table. A rehash hashes every stored key and cannot be rolled back half way; if the hasher throws there the table is left in an unspecified state (elements may be lost or leaked). `ht`'s own hashers satisfy this: the process key is initialized by the first key hashed, before any rehash.
 - Debug builds (`HT_DEBUG`) assert iterator validity (generation counter) and probe-sequence completeness. Release builds have no such overhead.
 - No function calls `abort`, `exit` or writes to streams.
 
@@ -248,7 +250,7 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 | ID | Content |
 |---|---|
 | M1 | Repository skeleton, CMake, CI, `hash/` (SipHash-1-3, SeededHash, FastHash), complexity lint |
-| M2 | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `FlatSet`/`FlatMap` with erase and tombstones |
+| M2 (done) | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `LoadPolicy`, `FlatSet`/`FlatMap` with erase, tombstones, in-place purge, allocator support |
 | M3 | Remaining probe strategies, AVX2 width, `InsertOnlyMap`, heterogeneous lookup, allocator support |
 | M4 | `IndexTable`, `IndexMap`, `IndexSet` |
 | M5 | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |

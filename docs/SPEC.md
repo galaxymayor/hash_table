@@ -21,7 +21,7 @@ Non-goals: ordered containers, concurrent containers, persistence/serialization,
 | Compilers | GCC 13+, Clang 17+, MSVC 19.38+ (VS 2022 17.8). |
 | Dependencies | Standard library only. Tests and benchmarks may fetch GoogleTest and Google Benchmark. |
 | Packaging | CMake `INTERFACE` target `ht::ht`; headers under `include/ht/`. |
-| SIMD | SSE2 is the baseline (guaranteed on x86-64). AVX2 is an opt-in group width. A portable SWAR (64-bit word) fallback must exist and must produce identical behavior. |
+| SIMD | The group **width** (a layout property) and the group **backend** (an instruction-set property) are separate. Default width is 16 on every target. Backends: SSE2 (x86-64 baseline), AVX2 (only for the opt-in width 32), and a portable SWAR fallback. Backends must produce identical results for a given width. All selection is at compile time; there is no runtime CPU dispatch (section 5.1). |
 
 All public names live in namespace `ht`; implementation details in `ht::detail`.
 
@@ -59,7 +59,9 @@ All public names live in namespace `ht`; implementation details in `ht::detail`.
 - A **control byte array** with one byte per slot, plus `Width - 1` cloned bytes at the end so a group load never wraps.
 - Control byte values: `EMPTY = 0b1000'0000`, `DELETED = 0b1111'1110` (tombstone), `SENTINEL = 0b1111'1111`, **full = 0b0hhh'hhhh** where `h` is the 7 low-order bits of the hash (H2). The slot index comes from the remaining bits (H1).
 - A **slot array** stored separately from the control bytes (one allocation for both is allowed).
-- Group width `Width` is 16 (SSE2, default), 32 (AVX2, opt-in via `ht::GroupWidth<32>`) or 8 (SWAR). It is a template parameter of the table; the default is chosen at compile time from the target.
+- Group width `Width` is a template parameter: 16 (default), 32 (opt-in via `ht::GroupWidth<32>`, requires an AVX2 or SWAR backend) or 8. **The default never depends on compiler flags or the target**, so the type `ht::FlatMap<K, V>` has the same layout in every translation unit (no ODR hazard). Only the backend (SSE2, NEON, SWAR) follows the target, and it does not change layout or behavior.
+- `GroupWidth<32>` on a build without AVX2 compiles to the SWAR backend, not an error, so code is portable; benchmarks report which backend ran.
+- Rationale for no runtime dispatch: a per-call indirect call prevents inlining of a ~1-2 ns operation, and a runtime-chosen width would make layout a runtime property of every table.
 - Maximum load factor 7/8 by default (`max_load_factor` is a template policy, not a runtime setting).
 
 ### 5.2 Lookup
@@ -127,7 +129,8 @@ All lookups are heterogeneous when both `Hash` and `KeyEqual` are transparent.
 
 The "light table" requested for large or heavy values. The table stores **only indices** into a `std::vector`; the vector owns the data.
 
-- `ht::IndexTable<Hash, KeyEqual, Index = std::uint32_t>`: the low-level building block. Each slot is one `Index`. It stores no keys. Every lookup receives an accessor `key_of(index) -> const Key&` that reads the key from the caller's vector, so the same table can index any external array. A slot also keeps the 7-bit H2 in its control byte, so most mismatches are rejected without touching the vector. Time and layout otherwise as in section 5.
+- `ht::IndexTable<Hash, KeyEqual, Index = std::uint32_t>`: the low-level building block. Each slot is one `Index`. It stores no keys. Every lookup receives an accessor `key_of(index) -> const Key&` that reads the key from the caller's vector, so the same table can index any external array. A slot also keeps the 7-bit H2 in its control byte, so most mismatches are rejected without touching the vector. Time and layout otherwise as in section 5. Growth and in-place rehash need each key's hash again, so `IndexTable` takes a `hash_of(index)` callback. There is no tag-only mode: the index array is the table's purpose.
+- `ht::IndexMap`/`ht::IndexSet` take a `StoreHash` template flag. When true, each entry also stores its 64-bit hash, so a rehash costs O(c) with no key access and no `Hash` call; when false, rehash recomputes hashes in O(c + total key length). The default is true unless the key is an integral, enum or pointer type (where hashing is cheaper than the extra 8 bytes of memory traffic).
 - `ht::IndexMap<K, V>` and `ht::IndexSet<K>`: own a `std::vector<Entry>` plus an `IndexTable`.
   - Iteration is in **insertion order** and is **deterministic across processes** (unaffected by seeded hashing).
   - Entries are contiguous: `entries()` returns a `std::span<Entry>`; `get_index(key)` returns the position.
@@ -235,7 +238,14 @@ The gate for `IndexMap` is: lookup within 10% of `FlatMap` for values over 64 by
 | M5 | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
 | M6 | Benchmarks, tuning until the section 12 gate passes; fuzzing; documentation |
 
-## 16. Open questions
+## 16. Decisions and open questions
 
-- Whether `IndexTable` should offer a 7-bit-tag-only mode (no per-slot index width choice) for very small tables.
-- Whether AVX2 is selected at compile time only, or also by runtime dispatch (default: compile time only).
+Resolved:
+
+- AVX2 is selected at compile time only, and only through the explicit `GroupWidth<32>` argument; the default width is fixed at 16 (sections 2 and 5.1).
+- `IndexTable` has no tag-only mode; the real trade-off is whether to store hashes in entries, controlled by `StoreHash` (section 7.2).
+
+Open:
+
+- Whether `GroupWidth<32>` should beat width 16 in the section 12 benchmarks on any workload. If it never does, it stays available but documented as experimental.
+- Whether `IndexTable`'s `Index` width should be picked automatically from `reserve()` hints (default: no, it is an explicit template argument).

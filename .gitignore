@@ -6,3 +6,4 @@ cmake-build-*/
 .idea/
 *.user
 *.log
+__pycache__/

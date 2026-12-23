@@ -257,12 +257,12 @@ Status: measurements are in `docs/BENCHMARKS.md`. The full-matrix run on Linux (
 
 | ID | Content |
 |---|---|
-| M1 | Repository skeleton, CMake, CI, `hash/` (SipHash-1-3, SeededHash, FastHash), complexity lint |
+| M1 (done) | Repository skeleton, CMake, CI, `hash/` (SipHash-1-3, SeededHash, FastHash), complexity lint |
 | M2 (done) | `detail/group.hpp` (SWAR, SSE2), `RawTable`, `probe::Triangular`, `LoadPolicy`, `FlatSet`/`FlatMap` with erase, tombstones, in-place purge, allocator support |
 | M3 (done) | Remaining probe strategies, AVX2 backend for width 32, `InsertOnlyMap`, heterogeneous lookup and allocator-propagation tests |
 | M4 (done) | `IndexTable`, `IndexMap`, `IndexSet` |
 | M5 (done) | `StringMap`, `StringSet`, `Counter`, `MultiMap`, `DenseMap`, `BiMap`, `NodeMap`/`NodeSet` |
-| M6 (code done, gate not met) | Benchmark harness and baseline copy, load-factor measurements, fuzz target, documentation. Open: the section 12 gate (`docs/BENCHMARKS.md`), the full benchmark matrix, a first green CI run. |
+| M6 (code done, gate not met) | Benchmark harness and baseline copy, load-factor measurements, fuzz target, documentation. Full benchmark matrix run and CI green on all jobs. Open: the section 12 gate (53 of 161 cells fail, see `docs/BENCHMARKS.md`). |
 
 ## 16. Decisions and open questions
 

@@ -131,4 +131,4 @@ docs/              SPEC.md (normative), BENCHMARKS.md, data/ (raw benchmark outp
 
 ## License
 
-To be decided.
+MIT. See [LICENSE](LICENSE).

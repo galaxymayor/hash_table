@@ -62,6 +62,7 @@ auto top = counter.most_common(3);
 | `MultiMap` | Key to a `std::vector` of values (`groups[key].push_back(x)`). |
 | `DenseMap` | Small unsigned integer keys indexing a vector directly, with an overflow table for large keys. |
 | `BiMap` | One-to-one pairs searchable from both sides. |
+| `FrozenStringMap` | A fixed set of string keys known when the program is written. The compiler builds the table: no startup cost, at most one key comparison per lookup, and a key that occurs twice does not compile. |
 | `NodeMap`, `NodeSet` | Elements that never move (one allocation each). They offer `get` / `try_emplace` / `for_each` instead of iterators. |
 
 Common policies, as template parameters: hasher, equality, allocator (including `std::pmr`), probing strategy

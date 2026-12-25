@@ -7,6 +7,7 @@
 #include "ht/dense_map.hpp"
 #include "ht/flat_map.hpp"
 #include "ht/flat_set.hpp"
+#include "ht/frozen_string_map.hpp"
 #include "ht/hash/engines.hpp"
 #include "ht/hash/hashers.hpp"
 #include "ht/hash/mix.hpp"

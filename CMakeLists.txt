@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(ht
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Header-only C++23 hash table library"
     LANGUAGES CXX)
 

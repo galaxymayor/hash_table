@@ -162,9 +162,12 @@ The "light table" requested for large or heavy values. The table stores **only i
 | `ht::Counter<K, N = std::size_t>` | `counter[key]++`, `most_common(k)` (O(n log k)), `total()`. |
 | `ht::MultiMap<K, V>` | Key to `std::vector<V>` grouping (`groups[key].push_back(x)`), built on `IndexMap`. |
 | `ht::DenseMap<V>` | Unsigned integer keys. Keys below a threshold index a vector directly; others go to an overflow `FlatMap`. |
+| `ht::FrozenStringMap<V, C, N>` | Read-only, string-view keys fixed at compile time (`constexpr ht::FrozenStringMap MAP(ENTRIES);`, one or more arrays of pairs). `get`, `contains`, `at`, iteration in array order. A duplicate key is a compile error. |
 | `ht::BiMap<L, R>` | Two `IndexTable`s over one vector, lookup in both directions. Erase moves the last pair into the hole. |
 
 Implementation notes (M5): `StringMap`/`StringSet` wrap `FlatMap`/`FlatSet` with `std::basic_string` keys, transparent hashing and `string_view` lookups; the key string is allocated only on insertion. `Counter::total()` is O(n) (so `operator[]` can return a plain reference). `MultiMap` is an `IndexMap<K, std::vector<V>>`. `DenseMap` keeps `std::optional<V>` slots below a configurable `dense_limit` (default 65536) and uses a `FlatMap` overflow above it. `NodeMap`/`NodeSet` store `unique_ptr` nodes in a `FlatMap`/`FlatSet`; they expose `get`/`try_emplace` returning stable addresses and `for_each` instead of iterators.
+
+`FrozenStringMap` uses perfect hashing with one displacement per bucket ("hash and displace") instead of `RawTable`, which cannot be built in a constant expression. Keys are hashed with the non-keyed `fast_hash_bytes`, since the process key only exists at run time. That is safe for untrusted lookups: each lookup probes one slot and compares at most one key, and a text longer than every key is rejected before hashing. The constructor is `consteval`, so there is no path that builds a table at run time.
 
 ## 8. Invalidation rules
 
@@ -205,6 +208,7 @@ include/ht/
   index_map.hpp  index_set.hpp
   string_map.hpp (StringMap, StringSet)  counter.hpp  multi_map.hpp  dense_map.hpp  bi_map.hpp
   node_map.hpp (NodeMap, NodeSet)
+  frozen_string_map.hpp   FrozenStringMap, built by the compiler
 tests/unit/   tests/support/   tests/fuzz/   bench/   tools/   docs/
 ```
 
@@ -220,7 +224,7 @@ Needs read from quizerlib2 as of this writing. Each must be a documented, tested
 | `unordered_set<String, Transparent...>` (word list) | `ht::StringSet` |
 | `unordered_map<StringView, WordAttributesView>` (views as keys) | `ht::FlatMap<std::u32string_view, ...>` (key type is a view; the caller guarantees lifetime) |
 | `unordered_map<uint32_t, std::array<Known,2>>` (dense or sparse ids) | `ht::DenseMap` |
-| Static lookup tables (`command_table`, `format_table`) | `ht::StringMap`, constructible from initializer lists |
+| Static lookup tables (`command_table`, `format_table`) | `ht::FrozenStringMap` |
 | Large values or order-sensitive iteration | `ht::IndexMap` |
 
 Also covered, because sibling libraries need them: stateful hash/equality functors, and `key -> count` and `key -> vector` maps (`Counter`, `MultiMap`).
@@ -242,6 +246,7 @@ Status: measurements are in `docs/BENCHMARKS.md`. The full-matrix run on Linux (
 - **Differential tests**: random operation sequences checked against `std::unordered_map` for every container, with key spaces chosen to force collisions, tombstones and rehash in place.
 - **Adversarial hashers**: constant hash, only-high-bits hash, only-low-bits hash, identity hash (all in the `FlatSet` tests), a weak hash in the fuzzer, and a throwing hash in the `IndexMap` tests.
 - **Probe strategies**: every built-in strategy is checked to visit every group of the ring exactly once, at every power-of-two ring size up to 2^14, for widths 8, 16 and 32 and several start positions; the table tests are templated over all strategies and over width and backend configurations.
+- **Compile-time tables**: `FrozenStringMap` lookups in `static_assert` and at run time for every character type, and a check that duplicate keys do not compile.
 - **SipHash**: reference vectors, plus cross-check that SSE2/AVX2/SWAR group backends agree.
 - **Fuzzing**: `tests/fuzz/fuzz_containers.cpp` applies byte-encoded operation streams to `FlatMap`, `IndexMap` and a `std::unordered_map` model with a deliberately weak hasher. It runs as a stand-alone driver in ctest and, built with Clang and `-DHT_LIBFUZZER`, as a libFuzzer target (CI job `fuzz`).
 - **Sanitizers**: ASan and UBSan with GCC on Linux have been run clean; the CI workflow also requests them with Clang and ASan with MSVC. TSan for the process-key initialization is **not done**.
@@ -272,6 +277,7 @@ Resolved:
 - `IndexTable` has no tag-only mode; the real trade-off is whether to store hashes in entries, controlled by `StoreHash` (section 7.2).
 
 - The maximum load factor is a compile-time `LoadPolicy` whose default depends on group width; there is no automatic shrinking (section 5.1).
+- The library is no longer required to be header-only (2026-12-25). Everything still is, and `FrozenStringMap` has to be: its table is built where it is declared.
 
 Open:
 

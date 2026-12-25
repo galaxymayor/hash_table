@@ -75,6 +75,7 @@ ht_add_test(insert_only_map_test unit/insert_only_map_test.cpp)
 ht_add_test(index_table_test unit/index_table_test.cpp)
 ht_add_test(index_map_test unit/index_map_test.cpp)
 ht_add_test(specialized_test unit/specialized_test.cpp)
+ht_add_test(frozen_string_map_test unit/frozen_string_map_test.cpp)
 ht_add_test(fuzz_containers_driver fuzz/fuzz_containers.cpp)
 
 if(HT_SANITIZERS)
